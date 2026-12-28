@@ -95,12 +95,12 @@ PluginWindow {
                 wrapMode: Text.WordWrap
                 textFormat: Text.PlainText
                 text: root.state && root.state.setupError ? root.state.setupError :
-                      "Install tools in a terminal, sign in to Codex, then check again. Voice is optional."
+                      "Install the tools using the setup guide, sign in to Codex, then check again. Voice is optional."
             }
             Row {
                 spacing: plugin.s(8)
                 PluginButton {
-                    text: plugin.t("uiInstallTools", "Install tools")
+                    text: "Setup guide"
                     enabled: root.state && root.state.doctor.terminal && plugin.permissions.has("exec")
                     onClicked: root.launch("install")
                 }
@@ -124,7 +124,7 @@ PluginWindow {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: !root.state || !root.state.doctor.terminal
-                text: plugin.t("uiIfNoTerminalWasDetectedRunThisCommandManuallyThenRunCodexLogin", "If no terminal was detected, run this command manually, then run codex login.")
+                text: plugin.t("uiIfNoTerminalWasDetectedRunThisCommandManuallyThenRunCodexLogin", "If no terminal was detected, run this command to show setup guidance.")
             }
             Rectangle {
                 width: parent.width

@@ -6,7 +6,12 @@ export PATH="$HOME/.local/bin:$HOME/bin:$PATH"
 data="${XDG_DATA_HOME:-$HOME/.local/share}/orb-assistant"
 result=0
 case "${1:-}" in
-    install) bash "$dir/install.sh" --dependencies-only || result=$? ;;
+    install)
+        echo "Install Python 3 and Codex CLI using your system or the official instructions."
+        echo "Run codex login after installing Codex."
+        echo "For optional voice, install arecord and whisper-cli and provide a local model."
+        echo "See the Requirements and Voice input sections of: $dir/README.md"
+        ;;
     signin)
         codex="$(command -v codex 2>/dev/null || true)"
         if [[ -z "$codex" && -r "$data/codex-path" ]]; then IFS= read -r codex < "$data/codex-path" || true; fi

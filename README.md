@@ -26,7 +26,7 @@ Open the orb, start typing, and watch it expand into a glowing input pill. Send 
 | `arecord` | Records microphone input when dictation is requested |
 | `whisper-cli` and a compatible model | Transcribe speech locally |
 
-The last two rows are optional for text chat. Codex access and usage limits depend on your account. The guided installer can download and build the speech tools. It requires network access and may request sudo for system packages.
+The last two rows are optional for text chat. Codex access and usage limits depend on your account. Install prerequisites separately using your system package manager or the tools’ official instructions. The plugin does not download or install software.
 
 ## Install from the marketplace
 
@@ -34,11 +34,13 @@ Once the plugin has been approved and listed:
 
 1. Open **Settings → Plugins** in Serpantinum and find **Orb Assistant**.
 2. Review the requested **Run commands** permission and install the plugin.
-3. If tools are missing, the setup window opens on first run. Choose **Install tools** to open a terminal and review the installer plan.
+3. If tools are missing, the setup window opens on first run. Choose **Setup guide** to display prerequisite instructions in a terminal.
 4. Choose **Sign in** to open Codex login. Complete the login in the terminal or browser.
 5. Return to setup and choose **Check again**. When Codex is ready, choose **Open assistant**.
 
-Voice is optional. If no supported terminal is detected, setup displays a selectable command for installing dependencies manually. You can also run `codex login` in your terminal.
+Voice is optional. If no supported terminal is detected, see the requirements above. The command shown in setup displays guidance. You can also run `codex login` in your terminal.
+
+Install Python 3 and [Codex CLI](https://developers.openai.com/codex/cli/) before using chat. Install `arecord` (usually provided by alsa-utils) and [whisper.cpp](https://github.com/ggml-org/whisper.cpp) separately if you want voice input.
 
 ## Install from the ZIP or a checkout
 
@@ -49,11 +51,9 @@ bash install.sh --dry-run
 bash install.sh
 ```
 
-Run as your normal desktop user. The script can install missing system tools, install Codex and Serpantinum using their official installers, build whisper.cpp, download and verify the speech model, and link a local plugin copy. Review the plan before confirming. The Serpantinum installer may change desktop configuration.
+Run as your normal desktop user. The script validates and links a local plugin copy. It does not install dependencies or download code.
 
-Use `bash install.sh --dependencies-only` to set up tools without registering a plugin copy. Use `bash install.sh --replace` to replace an existing linked development copy. The script leaves marketplace-managed installations alone. See `bash install.sh --help` for options.
-
-Automatic package setup supports Arch, Fedora, Debian/Ubuntu, Void, and Gentoo families. Serpantinum's own automatic installer supports Arch, Fedora, Void, and Gentoo families. On other systems, install Serpantinum and the required tools through your system configuration first.
+Use `bash install.sh --dependencies-only` to display prerequisite guidance without registering a plugin copy. Use `bash install.sh --replace` to replace an existing linked development copy. The script leaves marketplace-managed installations alone. See `bash install.sh --help` for options.
 
 ## Open and use the assistant
 
@@ -76,7 +76,7 @@ The conversation lives in memory while the plugin is loaded. New chat clears it.
 
 Open the input pill and click the microphone. The plugin records up to eight seconds with `arecord`, then transcribes the audio using the local Whisper model. Review or edit the text before sending it. Transcription can take a minute or longer on a CPU.
 
-The default model lives at `${XDG_DATA_HOME:-$HOME/.local/share}/orb-assistant/ggml-base.bin`. To use another compatible model, set `ORB_WHISPER_MODEL` in the environment that launches Serpantinum. The installer stores executable paths under the same data directory.
+The default model lives at `${XDG_DATA_HOME:-$HOME/.local/share}/orb-assistant/ggml-base.bin`. To use another compatible model, set `ORB_WHISPER_MODEL` in the environment that launches Serpantinum. The plugin finds `whisper-cli` on your PATH or at the local data directory’s `bin/whisper-cli`. Place a compatible model at the default path or set `ORB_WHISPER_MODEL`.
 
 ### Setup and startup
 
@@ -112,7 +112,7 @@ The plugin does not modify compositor keybindings. Choose another shortcut if th
 
 ## Privacy and permissions
 
-The plugin requests **Run commands** to check local tools, invoke Codex, and record and transcribe speech when requested. The setup buttons open a terminal only after a click. The installer can download software and a speech model after confirmation.
+The plugin requests **Run commands** to check local tools, invoke Codex, and record and transcribe speech when requested. The setup buttons open a terminal only after a click. The setup guide displays instructions. The plugin does not download software or models. Codex connects to its configured service to answer questions.
 
 Sending a question sends it and recent conversation context to the configured Codex service. Account limits and billing may apply. The bridge requests an ephemeral, read-only Codex session with web search disabled and asks the model to answer without tools. Codex manages its own authentication. The plugin does not read or log credentials.
 
@@ -127,7 +127,7 @@ Audio recording and transcription run locally. Temporary audio and transcript fi
 | Codex cannot answer | Check account access and run `codex exec --skip-git-repo-check "Say hello"` in a terminal |
 | Microphone fails | Check the input device with `arecord -l` |
 | Voice is unavailable | Check `whisper-cli`, the model path, and setup status |
-| Setup cannot find a terminal | Copy the command shown in setup and run it in your terminal |
+| Setup cannot find a terminal | Read the requirements in this README and install tools separately |
 | Shortcut does nothing | Check the compositor binding and plugin ID |
 | Plugin errors | Run `serpantinum plugin logs akksh.orb-assistant` |
 
@@ -138,7 +138,7 @@ Audio recording and transcription run locally. Temporary audio and transcript fi
 - `OrbVisual.qml` and `GlowBorder.qml` draw the aurora and input glow.
 - `Setup.qml`, `doctor.sh`, and `setup-action.sh` provide guided setup.
 - `bridge.py` invokes Codex and local speech recognition.
-- `install.sh` installs dependencies or a local development copy.
+- `install.sh` registers a local development copy and displays prerequisite guidance.
 - `preview.png` is the marketplace screenshot. `cover.png` is the project cover.
 - `i18n/en.json` contains English interface strings.
 
