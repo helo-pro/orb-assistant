@@ -1,0 +1,57 @@
+{
+  "schema": 1,
+  "id": "akksh.orb-assistant",
+  "name": "Orb Assistant",
+  "version": "0.2.0",
+  "description": "@description",
+  "api": 1,
+  "permissions": [
+    "exec"
+  ],
+  "main": "Main.qml",
+  "contributes": {
+    "windows": [
+      {
+        "id": "assistant",
+        "file": "Assistant.qml",
+        "autostart": false
+      },
+      {
+        "id": "setup",
+        "file": "Setup.qml",
+        "autostart": false
+      },
+      {
+        "id": "idle-orb",
+        "file": "IdleOrb.qml",
+        "autostart": false
+      }
+    ],
+    "barModules": [
+      {
+        "id": "orb",
+        "name": "@barName",
+        "face": "BarOrb.qml"
+      }
+    ],
+    "settings": [
+      {
+        "key": "startupOrb",
+        "type": "switch",
+        "label": "@startupOrb",
+        "default": false
+      }
+    ]
+  },
+  "authors": [
+    "Orb Assistant contributors"
+  ],
+  "license": "MIT",
+  "serpantinum": ">=2.8.0",
+  "tags": [
+    "assistant",
+    "ai",
+    "voice"
+  ],
+  "i18n": "i18n"
+}

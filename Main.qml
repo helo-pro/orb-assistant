@@ -1,0 +1,126 @@
+import QtQuick
+import qs.sdk
+
+PluginMain {
+    id: root
+    property bool busy: false
+    property bool listening: false
+    property bool checking: false
+    property bool checked: false
+    property string status: "Ready"
+    property string draft: ""
+    property var messages: []
+    property var doctor: ({})
+    property string setupError: ""
+    property bool startupPending: true
+    readonly property bool aiReady: doctor.python === true && doctor.codex === true && doctor.signedIn === true
+    readonly property bool voiceReady: doctor.recorder === true && doctor.whisper === true && doctor.model === true
+    readonly property bool allReady: checked && aiReady && voiceReady
+
+    function runHelper(args, callback) {
+        if (!plugin || !plugin.permissions.has("exec")) {
+            callback(-1, "", "Enable Run commands in Serpantinum plugin permissions.");
+            return false;
+        }
+        return plugin.exec(args, callback);
+    }
+
+    function checkDependencies() {
+        if (checking) return;
+        checking = true;
+        setupError = "";
+        const started = runHelper(["bash", plugin.path + "/doctor.sh"], function(code, out, err) {
+            checking = false;
+            try {
+                if (code !== 0) throw new Error(err || "Dependency check failed.");
+                doctor = JSON.parse(out);
+                checked = true;
+            } catch (e) {
+                checked = false;
+                doctor = ({});
+                setupError = String(e.message || e);
+            }
+            if (startupPending) {
+                startupPending = false;
+                if (!allReady && !plugin.setting("setupSeen", false)) {
+                    plugin.setSetting("setupSeen", true);
+                    plugin.windows.open("setup");
+                } else if (aiReady && plugin.setting("startupOrb", false)) {
+                    plugin.windows.open("idle-orb");
+                }
+            }
+        });
+        if (!started) {
+            checking = false;
+            checked = false;
+            setupError = "Enable Run commands in Settings → Plugins → Orb Assistant.";
+            if (startupPending) {
+                startupPending = false;
+                if (!plugin.setting("setupSeen", false)) {
+                    plugin.setSetting("setupSeen", true);
+                    plugin.windows.open("setup");
+                }
+            }
+        }
+    }
+
+    function ask(value) {
+        let prompt = value.trim();
+        if (!prompt || busy || listening) return;
+        if (!aiReady) {
+            status = "Set up Codex to ask a question.";
+            plugin.windows.open("setup");
+            return;
+        }
+        let previous = messages.slice(-6).map(function(m) { return {role: m.role, text: m.text.slice(0, 2500)}; });
+        messages = messages.concat([{role: "user", text: prompt}]);
+        draft = "";
+        busy = true;
+        status = "Thinking…";
+        runHelper(["python3", plugin.path + "/bridge.py", "ask", JSON.stringify({prompt: prompt, history: previous})],
+            function(code, out, err) { root.handleResult(out, false, code, err); });
+    }
+    function startVoice() {
+        if (busy || listening) return;
+        if (!voiceReady) {
+            status = "Set up local voice first.";
+            plugin.windows.open("setup");
+            return;
+        }
+        listening = true;
+        status = "Recording and transcribing…";
+        runHelper(["python3", plugin.path + "/bridge.py", "voice"],
+            function(code, out, err) { root.handleResult(out, true, code, err); });
+    }
+    function reset() {
+        if (busy || listening) return;
+        messages = [];
+        draft = "";
+        status = "Ready";
+    }
+    function handleResult(raw, voice, code, err) {
+        let result;
+        try { result = JSON.parse(raw); }
+        catch (e) { result = {error: code === -1 ? "Run commands permission or a required program is missing." : "The helper stopped unexpectedly."}; }
+        if (voice) {
+            listening = false;
+            if (result.error) status = result.error;
+            else { draft = result.text || ""; status = draft ? "Review your dictation, then send." : "No speech detected."; }
+        } else {
+            busy = false;
+            if (result.error) status = result.error;
+            else {
+                messages = messages.concat([{role: "assistant", text: result.text || ""}]);
+                status = "Ready";
+            }
+        }
+    }
+    Ipc {
+        function askQuestion(prompt: string) { root.ask(prompt) }
+        function currentStatus(): string { return root.status }
+        function resetChat() { root.reset() }
+        function openSetup() { plugin.windows.open("setup") }
+        function checkSetup() { root.checkDependencies() }
+    }
+    onLoaded: checkDependencies()
+}
