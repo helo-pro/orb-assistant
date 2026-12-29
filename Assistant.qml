@@ -18,6 +18,24 @@ PluginWindow {
     mask: Region { item: root.stage === "result" ? surface : backdrop }
     WlrLayershell.keyboardFocus: root.stage === "result" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
 
+    // Dismiss on other monitors before a click can move keyboard focus elsewhere.
+    Variants {
+        model: root.stage === "result" ? [] : Quickshell.screens.filter(s => s !== root.screen)
+        delegate: PanelWindow {
+            required property var modelData
+            screen: modelData
+            color: "transparent"
+            exclusiveZone: 0
+            anchors { top: true; bottom: true; left: true; right: true }
+            WlrLayershell.layer: WlrLayer.Overlay
+            WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
+            MouseArea {
+                anchors.fill: parent
+                onClicked: root.closeAssistant()
+            }
+        }
+    }
+
     function openInput() {
         if (state && editor.text !== state.draft) editor.text = state.draft;
         stage = "input";
