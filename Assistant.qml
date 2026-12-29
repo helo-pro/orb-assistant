@@ -25,6 +25,7 @@ PluginWindow {
         const prompt = editor.text;
         stage = "result";
         state.ask(prompt);
+        Qt.callLater(function() { editor.forceActiveFocus(); });
     }
     function newChat() {
         if (!state || state.busy || state.listening) return;
@@ -58,6 +59,18 @@ PluginWindow {
         width: root.stage === "orb" ? plugin.s(126) : root.stage === "input" ? plugin.s(596) : plugin.s(560)
         height: root.stage === "orb" ? plugin.s(110) : root.stage === "input" ? plugin.s(130) : plugin.s(420)
         clip: true
+        // Let typing in the focused result card reopen the input immediately.
+        Keys.priority: Keys.BeforeItem
+        Keys.onPressed: function(event) {
+            const modifiers = Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier;
+            if (root.stage !== "result" || !root.state || root.state.busy || root.state.listening ||
+                (event.modifiers & modifiers) || !event.text || event.text.charCodeAt(0) < 32) return;
+            root.stage = "input";
+            editor.text = event.text;
+            editor.cursorPosition = editor.text.length;
+            Qt.callLater(function() { editor.forceActiveFocus(); });
+            event.accepted = true;
+        }
         Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.InOutCubic } }
         Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.InOutCubic } }
 
@@ -251,7 +264,7 @@ PluginWindow {
             readOnly: root.state && root.state.busy
             onTextChanged: {
                 if (root.state && root.state.draft !== text) root.state.draft = text;
-                if (text.length > 0 && root.stage === "orb") root.stage = "input";
+                if (text.length > 0 && root.stage !== "input") root.stage = "input";
             }
             onAccepted: root.send()
             PluginText {
@@ -269,6 +282,7 @@ PluginWindow {
         if (plugin.windows.isOpen("idle-orb")) plugin.windows.close("idle-orb");
         if (state && (state.busy || state.messages.length > 0)) {
             stage = "result";
+            Qt.callLater(function() { editor.forceActiveFocus(); });
         } else {
             if (state) editor.text = state.draft;
             Qt.callLater(function() { editor.forceActiveFocus(); });
