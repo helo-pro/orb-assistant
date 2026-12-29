@@ -125,14 +125,28 @@ PluginWindow {
         Item {
             anchors.fill: parent
             visible: root.stage === "input"
-            PluginText {
+            PluginCard {
+                id: statusCard
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
                 anchors.topMargin: 0
-                text: root.state && root.state.listening ? plugin.t("uiRecording", "Recording for up to 8 seconds…") :
-                      root.state && root.state.status !== "Ready" ? root.state.status : ""
-                textFormat: Text.PlainText
-                font.pixelSize: plugin.s(12)
+                width: Math.min(parent.width, plugin.s(520))
+                height: statusLabel.implicitHeight + plugin.s(10)
+                visible: statusLabel.text.length > 0
+                baseColor: plugin.theme.base
+                PluginText {
+                    id: statusLabel
+                    anchors.fill: parent
+                    anchors.margins: plugin.s(5)
+                    text: root.state && root.state.listening ? plugin.t("uiRecording", "Recording for up to 8 seconds…") :
+                          root.state && root.state.status !== "Ready" ? root.state.status : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.WordWrap
+                    maximumLineCount: 2
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
+                    font.pixelSize: plugin.s(12)
+                }
             }
             PluginCard {
                 id: pill
@@ -142,7 +156,7 @@ PluginWindow {
                 width: plugin.s(560)
                 height: root.state && root.state.imagePath ? plugin.s(142) : plugin.s(70)
                 radius: root.state && root.state.imagePath ? plugin.s(28) : height / 2
-                baseColor: plugin.theme.surface0
+                baseColor: plugin.theme.base
                 Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
                 ListView {
                     id: imageList
@@ -191,13 +205,6 @@ PluginWindow {
                             source: thumbnailSource
                             maskEnabled: true
                             maskSource: thumbnailMask
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            color: "transparent"
-                            border.width: 1
-                            border.color: plugin.theme.surface2
                         }
                         PluginIconButton {
                             anchors.top: parent.top
