@@ -15,6 +15,8 @@ find_tool() {
 }
 codex="$(find_tool codex codex-path)"
 whisper="$(find_tool whisper-cli whisper-path)"
+grim=false
+command -v grim >/dev/null 2>&1 && grim=true
 has_codex=false codex_supported=false signed_in=false recorder=false has_whisper=false model=false python=false terminal=""
 if [[ -n "$codex" ]]; then
     has_codex=true
@@ -34,5 +36,5 @@ command -v arecord >/dev/null 2>&1 && recorder=true
 for app in foot kitty alacritty wezterm gnome-terminal konsole x-terminal-emulator xterm; do
     if command -v "$app" >/dev/null 2>&1; then terminal="$app"; break; fi
 done
-printf '{"python":%s,"codex":%s,"codexSupported":%s,"signedIn":%s,"recorder":%s,"whisper":%s,"model":%s,"terminal":"%s"}\n' \
-    "$python" "$has_codex" "$codex_supported" "$signed_in" "$recorder" "$has_whisper" "$model" "$terminal"
+printf '{"python":%s,"codex":%s,"codexSupported":%s,"signedIn":%s,"recorder":%s,"whisper":%s,"model":%s,"terminal":"%s","grim":%s}\n' \
+    "$python" "$has_codex" "$codex_supported" "$signed_in" "$recorder" "$has_whisper" "$model" "$terminal" "$grim"

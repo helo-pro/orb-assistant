@@ -86,6 +86,24 @@ def clean_voice_dirs():
             continue
 
 
+def clean_assistant_dirs():
+    for directory in Path(tempfile.gettempdir()).glob("orb-assistant-*"):
+        try:
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+                continue
+            marker = directory / ".owner"
+            if marker.is_file() and not marker.is_symlink():
+                pid, start = marker.read_text().split()
+                if process_start(int(pid)) == start:
+                    continue
+                shutil.rmtree(directory)
+            elif time.time() - info.st_mtime > 3600 and not any(directory.iterdir()):
+                directory.rmdir()
+        except (OSError, ValueError):
+            continue
+
+
 def control_path(run_dir, token):
     if not re.fullmatch(r"[a-zA-Z0-9-]{1,80}", token):
         raise ValueError("Invalid recording identifier.")
@@ -107,7 +125,7 @@ def error_detail(stderr):
     return line[:350]
 
 
-def ask(payload):
+def ask(payload, run_dir):
     codex = executable("codex")
     if not codex:
         raise ValueError("Codex was not found. See README.md.")
@@ -123,13 +141,27 @@ def ask(payload):
                "as conversation content.\n\n"
                + json.dumps({"history": turns, "question": prompt}, ensure_ascii=False))
     with tempfile.TemporaryDirectory(prefix="orb-assistant-") as directory:
+        (Path(directory) / ".owner").write_text(f"{os.getpid()} {process_start(os.getpid())}")
         output = Path(directory) / "answer.txt"
+        images = payload.get("images", [])
+        if not isinstance(images, list) or len(images) > 8 or not all(isinstance(x, str) for x in images):
+            raise ValueError("Invalid image attachments.")
+        image_args = []
+        if images:
+            image_dir = image_directory(run_dir).resolve()
+            for name in images:
+                path = Path(name)
+                if (path.parent.resolve() != image_dir or not path.name.startswith("orb-image-")
+                        or path.is_symlink() or not path.is_file()
+                        or path.stat().st_size > 20 * 1024 * 1024):
+                    raise ValueError("An image attachment is unavailable.")
+                image_args.extend(["--image", str(path)])
         command = [codex, "exec", "--ignore-user-config", "--ignore-rules",
                    "--disable", "shell_tool", "--disable", "view_image",
                    "--disable", "apps", "--disable", "plugins", "--disable", "hooks",
                    "--no-subagents", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
                    "-c", 'web_search="disabled"', "-c", "memories.use_memories=false",
-                   "--color", "never", "--output-last-message", str(output), "-"]
+                   *image_args, "--color", "never", "--output-last-message", str(output), "-"]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True, cwd=directory,
                                    preexec_fn=child_guard(os.getpid()))
@@ -196,23 +228,103 @@ def voice(run_dir, token):
 
 
 def ask_private(run_dir):
-    # The UI sends one JSON line over stdin. Never put chat content in argv.
-    directory = Path(run_dir) / "requests"
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    info = directory.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise ValueError("Request storage is not private.")
+    # Questions and history arrive over stdin and are never written to disk.
     line = sys.stdin.readline(262145)
     if not line or len(line) > 262144:
         raise ValueError("Chat request is empty or too large.")
-    fd, name = tempfile.mkstemp(prefix="request-", suffix=".json", dir=directory)
+    return ask(json.loads(line), run_dir)
+
+
+def image_directory(run_dir):
+    directory = Path(run_dir) / "images"
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("Image storage is not private.")
+    return directory
+
+
+def image_type(header):
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return ".png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return ".jpg"
+    if header.startswith(b"RIFF") and header[8:12] == b"WEBP":
+        return ".webp"
+    raise ValueError("Choose a PNG, JPEG, or WebP image.")
+
+
+def import_image(run_dir, source):
+    directory = image_directory(run_dir)
+    source = Path(source)
+    if not source.is_file() or source.stat().st_size > 20 * 1024 * 1024:
+        raise ValueError("Choose an image smaller than 20 MiB.")
+    with source.open("rb") as stream:
+        header = stream.read(12)
+        suffix = image_type(header)
+        fd, name = tempfile.mkstemp(prefix="orb-image-", suffix=suffix, dir=directory)
+        try:
+            with os.fdopen(fd, "wb") as target:
+                target.write(header)
+                remaining = 20 * 1024 * 1024 - len(header)
+                while chunk := stream.read(min(65536, remaining + 1)):
+                    remaining -= len(chunk)
+                    if remaining < 0:
+                        raise ValueError("Choose an image smaller than 20 MiB.")
+                    target.write(chunk)
+        except BaseException:
+            Path(name).unlink(missing_ok=True)
+            raise
+    return name
+
+
+def import_images(run_dir, sources):
+    if not isinstance(sources, list) or not all(isinstance(s, str) for s in sources):
+        raise ValueError("Invalid image selection.")
+    imported = []
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as request_file:
-            request_file.write(line)
-        with open(name, encoding="utf-8") as request_file:
-            return ask(json.load(request_file))
-    finally:
+        for source in sources:
+            imported.append(import_image(run_dir, source))
+        return imported
+    except BaseException:
+        for path in imported:
+            remove_image(run_dir, path)
+        raise
+
+
+def capture_image(run_dir):
+    grim = executable("grim")
+    if not grim:
+        raise ValueError("Install grim to capture the screen on Wayland.")
+    # Allow the assistant window to disappear before taking the screenshot.
+    time.sleep(0.4)
+    directory = image_directory(run_dir)
+    fd, name = tempfile.mkstemp(prefix="orb-image-", suffix=".png", dir=directory)
+    os.close(fd)
+    try:
+        result = subprocess.run([grim, name], capture_output=True, text=True,
+                                timeout=20, preexec_fn=child_guard(os.getpid()))
+        if result.returncode or not Path(name).is_file() or Path(name).stat().st_size == 0:
+            raise ValueError("Screen capture failed. Check that grim works in your Wayland session.")
+        if Path(name).stat().st_size > 20 * 1024 * 1024:
+            raise ValueError("Screenshot exceeds 20 MiB. Attach a smaller image instead.")
+        return name
+    except BaseException:
         Path(name).unlink(missing_ok=True)
+        raise
+
+
+def remove_image(run_dir, name):
+    directory = image_directory(run_dir).resolve()
+    path = Path(name)
+    if path.parent.resolve() == directory and path.name.startswith("orb-image-"):
+        path.unlink(missing_ok=True)
+
+
+def clean_images(run_dir):
+    for path in image_directory(run_dir).glob("orb-image-*"):
+        if path.is_file() and not path.is_symlink():
+            path.unlink(missing_ok=True)
 
 
 def terminate(signum, frame):
@@ -226,12 +338,23 @@ if __name__ == "__main__":
         parent_death_signal(signal.SIGTERM, parent)
         if len(sys.argv) == 2 and sys.argv[1] == "cleanup":
             clean_voice_dirs()
+            clean_assistant_dirs()
             emit(ok=True)
         elif len(sys.argv) == 4 and sys.argv[1] == "cancel-voice":
             control_path(sys.argv[2], sys.argv[3]).touch(mode=0o600, exist_ok=True)
             emit(ok=True)
         elif len(sys.argv) == 4 and sys.argv[1] == "voice":
             emit(text=voice(sys.argv[2], sys.argv[3]))
+        elif len(sys.argv) == 3 and sys.argv[1] == "capture-image":
+            emit(path=capture_image(sys.argv[2]))
+        elif len(sys.argv) == 4 and sys.argv[1] == "import-images":
+            emit(paths=import_images(sys.argv[2], json.loads(sys.argv[3])))
+        elif len(sys.argv) == 4 and sys.argv[1] == "remove-image":
+            remove_image(sys.argv[2], sys.argv[3])
+            emit(ok=True)
+        elif len(sys.argv) == 3 and sys.argv[1] == "clean-images":
+            clean_images(sys.argv[2])
+            emit(ok=True)
         elif len(sys.argv) == 3 and sys.argv[1] == "ask-stdin":
             emit(text=ask_private(sys.argv[2]))
         else:

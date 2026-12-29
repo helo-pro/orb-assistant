@@ -9,7 +9,7 @@ PluginWindow {
     layer: "overlay"
     keyboardFocus: true
     implicitWidth: plugin.s(640)
-    implicitHeight: plugin.s(616)
+    implicitHeight: plugin.s(root.showGuide ? 760 : 650)
 
     function launch(action) {
         if (!state || !plugin.permissions.has("exec")) return;
@@ -66,7 +66,8 @@ PluginWindow {
                     {label: plugin.t("uiCodexSignIn", "Codex sign-in"), key: "signedIn"},
                     {label: plugin.t("uiMicrophoneRecorder", "Microphone recorder"), key: "recorder"},
                     {label: plugin.t("uiWhisperCLI", "Whisper CLI"), key: "whisper"},
-                    {label: plugin.t("uiLocalSpeechModel", "Local speech model"), key: "model"}
+                    {label: plugin.t("uiLocalSpeechModel", "Local speech model"), key: "model"},
+                    {label: plugin.t("uiScreenCapture", "Screen capture (grim)"), key: "grim"}
                 ]
                 delegate: Rectangle {
                     required property var modelData

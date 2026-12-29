@@ -7,6 +7,7 @@ Item {
     property real outset: 18
     property real inset: 4
     property real unit: 1
+    property real cornerRadius: -1
     opacity: active ? 1 : 0
     visible: opacity > 0.001
     Behavior on opacity { NumberAnimation { duration: 280; easing.type: Easing.OutCubic } }
@@ -49,6 +50,33 @@ Item {
             const w = width - 2 * pad, h = height - 2 * pad, r = h / 2;
             const spread = root.outset;
             if (w < h || r <= 0) return;
+
+            if (root.cornerRadius >= 0) {
+                const radius = Math.min(root.cornerRadius, w / 2, h / 2);
+                function roundedPath() {
+                    c.beginPath();
+                    c.moveTo(pad + radius, pad);
+                    c.lineTo(pad + w - radius, pad);
+                    c.quadraticCurveTo(pad + w, pad, pad + w, pad + radius);
+                    c.lineTo(pad + w, pad + h - radius);
+                    c.quadraticCurveTo(pad + w, pad + h, pad + w - radius, pad + h);
+                    c.lineTo(pad + radius, pad + h);
+                    c.quadraticCurveTo(pad, pad + h, pad, pad + h - radius);
+                    c.lineTo(pad, pad + radius);
+                    c.quadraticCurveTo(pad, pad, pad + radius, pad);
+                    c.closePath();
+                }
+                for (let layer = 12; layer >= 1; --layer) {
+                    const gradient = c.createLinearGradient(pad, 0, pad + w, 0);
+                    for (let i = 0; i <= 12; ++i)
+                        gradient.addColorStop(i / 12, colorAt(i / 12 - root.phase, layer === 1 ? 0.95 : 0.045));
+                    c.strokeStyle = gradient;
+                    c.lineWidth = layer === 1 ? 2.6 * root.unit : 2 * root.outset * layer / 12;
+                    roundedPath();
+                    c.stroke();
+                }
+                return;
+            }
 
             // Paint a smooth alpha falloff around the capsule.
             function straightGlow(y) {

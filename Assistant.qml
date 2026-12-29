@@ -1,4 +1,6 @@
 import QtQuick
+import QtQuick.Effects
+import QtQuick.Dialogs as Dialogs
 import Quickshell
 import Quickshell.Wayland
 import qs.sdk
@@ -15,12 +17,13 @@ PluginWindow {
     margins.bottom: root.stage === "result" ? plugin.s(24) : 0
     implicitWidth: plugin.s(596)
     implicitHeight: plugin.s(430)
-    mask: Region { item: root.stage === "result" ? surface : backdrop }
-    WlrLayershell.keyboardFocus: root.stage === "result" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
+    mask: Region { item: root.stage === "result" || filePicker.visible ? surface : backdrop }
+    WlrLayershell.keyboardFocus: filePicker.visible ? WlrKeyboardFocus.None :
+                                root.stage === "result" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
 
     // Dismiss on other monitors before a click can move keyboard focus elsewhere.
     Variants {
-        model: root.stage === "result" ? [] : Quickshell.screens.filter(s => s !== root.screen)
+        model: root.stage === "result" || filePicker.visible ? [] : Quickshell.screens.filter(s => s !== root.screen)
         delegate: PanelWindow {
             required property var modelData
             screen: modelData
@@ -86,7 +89,7 @@ PluginWindow {
         anchors.bottom: parent.bottom
         anchors.bottomMargin: root.stage === "input" ? plugin.s(6) : root.stage === "orb" ? plugin.s(24) : 0
         width: root.stage === "orb" ? plugin.s(126) : root.stage === "input" ? plugin.s(596) : plugin.s(560)
-        height: root.stage === "orb" ? plugin.s(110) : root.stage === "input" ? plugin.s(130) : plugin.s(420)
+        height: root.stage === "orb" ? plugin.s(110) : root.stage === "input" ? plugin.s(root.state && root.state.imagePath ? 190 : 130) : plugin.s(420)
         clip: true
         // Consume clicks inside the orb/pill; the backdrop dismisses outside clicks.
         MouseArea {
@@ -125,6 +128,7 @@ PluginWindow {
             PluginText {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
+                anchors.topMargin: 0
                 text: root.state && root.state.listening ? plugin.t("uiRecording", "Recording for up to 8 seconds…") :
                       root.state && root.state.status !== "Ready" ? root.state.status : ""
                 textFormat: Text.PlainText
@@ -136,26 +140,117 @@ PluginWindow {
                 anchors.bottomMargin: plugin.s(18)
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: plugin.s(560)
-                height: plugin.s(70)
-                radius: height / 2
+                height: root.state && root.state.imagePath ? plugin.s(142) : plugin.s(70)
+                radius: root.state && root.state.imagePath ? plugin.s(28) : height / 2
                 baseColor: plugin.theme.surface0
-                PluginIconButton {
+                Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.OutCubic } }
+                ListView {
+                    id: imageList
+                    anchors.top: parent.top
+                    anchors.topMargin: plugin.s(8)
                     anchors.left: parent.left
-                    anchors.leftMargin: plugin.s(14)
-                    anchors.verticalCenter: parent.verticalCenter
-                    icon: "\uf130"
-                    enabled: root.state && !root.state.busy && !root.state.listening
-                    Accessible.name: plugin.t("uiDictate", "Dictate")
-                    onClicked: { root.openInput(); root.state.startVoice(); }
-                }
-                PluginIconButton {
+                    anchors.leftMargin: plugin.s(18)
                     anchors.right: parent.right
-                    anchors.rightMargin: plugin.s(14)
-                    anchors.verticalCenter: parent.verticalCenter
-                    icon: "\uf062"
-                    enabled: editor.text.trim().length > 0 && root.state && !root.state.busy && !root.state.listening
-                    Accessible.name: plugin.t("uiSend", "Send")
-                    onClicked: root.send()
+                    anchors.rightMargin: plugin.s(18)
+                    height: plugin.s(58)
+                    orientation: ListView.Horizontal
+                    spacing: plugin.s(8)
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    visible: root.state && root.state.imagePaths.length > 0
+                    model: root.state ? root.state.imagePaths : []
+                    onCountChanged: Qt.callLater(function() { if (imageList.count) imageList.positionViewAtEnd(); })
+                    delegate: Rectangle {
+                        id: thumbnail
+                        required property string modelData
+                        required property int index
+                        width: plugin.s(94)
+                        height: plugin.s(56)
+                        radius: plugin.s(10)
+                        color: plugin.theme.surface1
+
+                        Image {
+                            id: thumbnailSource
+                            anchors.fill: parent
+                            anchors.margins: plugin.s(2)
+                            source: "file://" + encodeURIComponent(thumbnail.modelData).replace(/%2F/g, "/")
+                            fillMode: Image.PreserveAspectCrop
+                            cache: false
+                            visible: false
+                        }
+                        Rectangle {
+                            id: thumbnailMask
+                            anchors.fill: thumbnailSource
+                            radius: plugin.s(8)
+                            color: "white"
+                            visible: false
+                            layer.enabled: true
+                        }
+                        MultiEffect {
+                            anchors.fill: thumbnailSource
+                            source: thumbnailSource
+                            maskEnabled: true
+                            maskSource: thumbnailMask
+                        }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: "transparent"
+                            border.width: 1
+                            border.color: plugin.theme.surface2
+                        }
+                        PluginIconButton {
+                            anchors.top: parent.top
+                            anchors.right: parent.right
+                            size: plugin.s(20)
+                            iconFontSize: plugin.s(10)
+                            icon: "\uf00d"
+                            Accessible.name: plugin.t("uiRemoveImage", "Remove image") + " " + (thumbnail.index + 1)
+                            onClicked: if (root.state) root.state.removeImage(thumbnail.modelData)
+                        }
+                    }
+                }
+                Item {
+                    id: inputControls
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    anchors.bottom: parent.bottom
+                    height: plugin.s(70)
+                    Row {
+                        anchors.left: parent.left
+                        anchors.leftMargin: plugin.s(8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: plugin.s(3)
+                        PluginIconButton {
+                            icon: String.fromCharCode(0xf130)
+                            enabled: root.state && !root.state.busy && !root.state.listening
+                            Accessible.name: plugin.t("uiDictate", "Dictate")
+                            onClicked: root.state.startVoice()
+                        }
+                        PluginIconButton {
+                            icon: "\uf030"
+                            enabled: root.state && !root.state.busy && !root.state.listening && !root.state.imageBusy
+                            Accessible.name: plugin.t("uiCaptureScreen", "Capture screen")
+                            onClicked: {
+                                if (root.state.captureScreen()) root.closeAssistant();
+                            }
+                        }
+                        PluginIconButton {
+                            icon: "\uf0c6"
+                            enabled: root.state && !root.state.busy && !root.state.listening && !root.state.imageBusy
+                            Accessible.name: plugin.t("uiAttachImage", "Attach image")
+                            onClicked: filePicker.open()
+                        }
+                    }
+                    PluginIconButton {
+                        anchors.right: parent.right
+                        anchors.rightMargin: plugin.s(14)
+                        anchors.verticalCenter: parent.verticalCenter
+                        icon: "\uf062"
+                        enabled: editor.text.trim().length > 0 && root.state && !root.state.busy && !root.state.listening
+                        Accessible.name: plugin.t("uiSend", "Send")
+                        onClicked: root.send()
+                    }
                 }
             }
             GlowBorder {
@@ -165,6 +260,7 @@ PluginWindow {
                 outset: plugin.s(18)
                 inset: plugin.s(4)
                 unit: plugin.s(18) / 18
+                cornerRadius: root.state && root.state.imagePath ? pill.radius : -1
                 active: plugin.setting("rainbowInput", true) && editor.text.length > 0
             }
         }
@@ -284,9 +380,9 @@ PluginWindow {
         TextInput {
             id: editor
             z: 5
-            x: root.stage === "input" ? (surface.width - plugin.s(560)) / 2 + plugin.s(65) : 0
+            x: root.stage === "input" ? (surface.width - plugin.s(560)) / 2 + plugin.s(120) : 0
             y: root.stage === "input" ? surface.height - plugin.s(18 + 70) + (plugin.s(70) - height) / 2 : 0
-            width: root.stage === "input" ? plugin.s(430) : 1
+            width: root.stage === "input" ? plugin.s(374) : 1
             height: plugin.s(28)
             opacity: root.stage === "input" ? 1 : 0
             clip: true
@@ -312,10 +408,29 @@ PluginWindow {
             }
         }
     }
+    Dialogs.FileDialog {
+        id: filePicker
+        title: plugin.t("uiAttachImage", "Attach image")
+        fileMode: Dialogs.FileDialog.OpenFiles
+        nameFilters: ["Images (*.png *.jpg *.jpeg *.webp)"]
+        onRejected: Qt.callLater(function() { editor.forceActiveFocus(); })
+        onAccepted: {
+            const paths = [];
+            for (let i = 0; i < selectedFiles.length; ++i) {
+                const url = selectedFiles[i].toString();
+                if (url.startsWith("file:///")) paths.push(decodeURIComponent(url.slice(7)));
+            }
+            if (root.state) root.state.importImages(paths);
+            Qt.callLater(function() { editor.forceActiveFocus(); });
+        }
+    }
     Shortcut { sequence: "Escape"; onActivated: root.closeAssistant() }
     Component.onCompleted: {
         if (plugin.windows.isOpen("idle-orb")) plugin.windows.close("idle-orb");
-        if (state && (state.busy || state.messages.length > 0)) {
+        if (state && state.returnToInput) {
+            state.returnToInput = false;
+            openInput();
+        } else if (state && (state.busy || state.messages.length > 0)) {
             stage = "result";
             Qt.callLater(function() { editor.forceActiveFocus(); });
         } else {

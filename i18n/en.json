@@ -1,5 +1,5 @@
 {
-  "description": "A Codex-powered desktop assistant with optional local Whisper dictation.",
+  "description": "An aurora desktop assistant with Codex chat, image attachments, screen capture and optional local dictation.",
   "barName": "Orb Assistant",
   "startupOrb": "Show orb when Serpantinum starts",
   "uiOrbAssistantSetup": "Orb Assistant setup",
@@ -32,6 +32,11 @@
   "uiOrbAssistantRightClickForSetup": "Orb Assistant · right-click for setup",
   "uiSetupGuide": "Setup guide",
   "uiCodexPrivacy": "Questions and recent chat history are sent to OpenAI through Codex. Custom Codex providers are ignored.",
-  "uiSetupInstructions": "Install Python 3 and Codex CLI 0.179 or newer using their official instructions. Run codex login in a terminal, then choose Check again. For optional voice, install arecord and whisper-cli and provide a compatible model. See README.md for the model path.",
-  "rainbowInput": "Animated rainbow typing border"
+  "uiSetupInstructions": "Install Python 3 and Codex CLI 0.179 or newer using their official instructions. Run codex login in a terminal, then choose Check again. Optional dictation needs arecord, whisper-cli and a local model. Screen capture needs grim on Wayland. See README.md.",
+  "rainbowInput": "Animated rainbow typing border",
+  "uiScreenCapture": "Screen capture (grim)",
+  "uiCaptureScreen": "Capture screen",
+  "uiAttachImage": "Attach image",
+  "uiRemoveImage": "Remove image",
+  "uiDictate": "Dictate"
 }

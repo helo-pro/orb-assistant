@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "akksh.orb-assistant",
   "name": "Orb Assistant",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "@description",
   "api": 1,
   "permissions": [
@@ -24,6 +24,11 @@
       {
         "id": "idle-orb",
         "file": "IdleOrb.qml",
+        "autostart": false
+      },
+      {
+        "id": "capture-wave",
+        "file": "CaptureWave.qml",
         "autostart": false
       }
     ],
