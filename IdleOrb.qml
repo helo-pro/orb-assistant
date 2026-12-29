@@ -3,7 +3,7 @@ import qs.sdk
 
 PluginWindow {
     id: root
-    layer: "overlay"
+    layer: "top"
     anchors.bottom: true
     margins.bottom: plugin.s(24)
     implicitWidth: plugin.s(126)
@@ -14,8 +14,11 @@ PluginWindow {
         anchors.centerIn: parent
         width: plugin.s(108)
         height: width
+        animated: hoverArea.containsMouse
     }
     MouseArea {
+        id: hoverArea
+        hoverEnabled: true
         anchors.fill: parent
         cursorShape: Qt.PointingHandCursor
         acceptedButtons: Qt.LeftButton | Qt.RightButton

@@ -22,7 +22,7 @@ Open the orb, start typing, and watch it expand into a glowing input pill. Send 
 | --- | --- |
 | Serpantinum 2.8 or newer | Runs the plugin and provides its desktop windows |
 | Bash and Python 3 | Run local checks and the assistant bridge |
-| Codex CLI | Generates answers through your signed-in Codex account |
+| Codex CLI 0.179 or newer | Generates answers through your signed-in Codex account |
 | `arecord` | Records microphone input when dictation is requested |
 | `whisper-cli` and a compatible model | Transcribe speech locally |
 
@@ -34,7 +34,7 @@ Once the plugin has been approved and listed:
 
 1. Open **Settings → Plugins** in Serpantinum and find **Orb Assistant**.
 2. Review the requested **Run commands** permission and install the plugin.
-3. If tools are missing, the setup window opens on first run. Choose **Setup guide** to display prerequisite instructions in a terminal.
+3. If tools are missing, the setup window opens on first run. Choose **Setup guide** to display prerequisite instructions in the setup window.
 4. Choose **Sign in** to open Codex login. Complete the login in the terminal or browser.
 5. Return to setup and choose **Check again**. When Codex is ready, choose **Open assistant**.
 
@@ -112,11 +112,11 @@ The plugin does not modify compositor keybindings. Choose another shortcut if th
 
 ## Privacy and permissions
 
-The plugin requests **Run commands** to check local tools, invoke Codex, and record and transcribe speech when requested. The setup buttons open a terminal only after a click. The setup guide displays instructions. The plugin does not download software or models. Codex connects to its configured service to answer questions.
+The plugin requests **Run commands** to check local tools, invoke Codex, and record and transcribe speech when requested. The sign-in button opens a terminal only after a click. The setup guide displays instructions in the setup window. The plugin does not download software or models. Codex connects to its configured service to answer questions.
 
-Sending a question sends it and recent conversation context to the configured Codex service. Account limits and billing may apply. The bridge requests an ephemeral, read-only Codex session with web search disabled and asks the model to answer without tools. Codex manages its own authentication. The plugin does not read or log credentials.
+Sending a question sends it and recent conversation context to the default Codex service. The bridge ignores the user’s Codex configuration, including custom providers and models. Account limits and billing may apply. The bridge requests an ephemeral, read-only Codex session with web search disabled and asks the model to answer without tools. Codex manages its own authentication. The plugin does not read or log credentials.
 
-Audio recording and transcription run locally. Temporary audio and transcript files are removed after processing. Microphone input is only started by clicking the microphone.
+Audio recording and transcription run locally. Temporary audio and transcript files are removed after processing or cancellation. Stale recording directories are cleaned up when the plugin loads. Microphone input is only started by clicking the microphone.
 
 ## Troubleshooting
 

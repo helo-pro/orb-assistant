@@ -29,5 +29,7 @@
   "uiAssistant": "Assistant",
   "uiThinking": "Thinking…",
   "uiOrbAssistant": "Orb Assistant",
-  "uiOrbAssistantRightClickForSetup": "Orb Assistant · right-click for setup"
+  "uiOrbAssistantRightClickForSetup": "Orb Assistant · right-click for setup",
+  "uiSetupGuide": "Setup guide",
+  "uiSetupInstructions": "Install Python 3 and Codex CLI 0.179 or newer using their official instructions. Run codex login in a terminal, then choose Check again. For optional voice, install arecord and whisper-cli and provide a compatible model. See README.md for the model path."
 }

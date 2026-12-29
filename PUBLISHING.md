@@ -28,7 +28,7 @@ The plugin includes a bar module and an optional passive startup orb. Codex CLI 
 
 **Permission explanation**
 
-The `exec` permission runs local dependency checks, invokes Codex for questions, and runs the local microphone and transcription helpers when requested. Setup opens a terminal only after a user clicks an action. The setup guide displays instructions and sign-in invokes the installed Codex CLI. The plugin does not download code or models. The plugin does not read credentials.
+The `exec` permission runs local dependency checks, invokes Codex for questions, and runs the local microphone and transcription helpers when requested. Sign-in opens a terminal only after a user clicks an action. The setup guide displays instructions in the window and sign-in invokes the installed Codex CLI. The plugin does not download code or models. The plugin does not read credentials.
 
 **Images**
 

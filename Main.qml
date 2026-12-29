@@ -5,6 +5,8 @@ PluginMain {
     id: root
     property bool busy: false
     property bool listening: false
+    property string voiceToken: ""
+    property bool voiceCancelled: false
     property bool checking: false
     property bool checked: false
     property string status: "Ready"
@@ -13,7 +15,7 @@ PluginMain {
     property var doctor: ({})
     property string setupError: ""
     property bool startupPending: true
-    readonly property bool aiReady: doctor.python === true && doctor.codex === true && doctor.signedIn === true
+    readonly property bool aiReady: doctor.python === true && doctor.codex === true && doctor.codexSupported === true && doctor.signedIn === true
     readonly property bool voiceReady: doctor.recorder === true && doctor.whisper === true && doctor.model === true
     readonly property bool allReady: checked && aiReady && voiceReady
 
@@ -77,8 +79,9 @@ PluginMain {
         draft = "";
         busy = true;
         status = "Thinking…";
-        runHelper(["python3", plugin.path + "/bridge.py", "ask", JSON.stringify({prompt: prompt, history: previous})],
+        const started = runHelper(["python3", plugin.path + "/bridge.py", "ask", JSON.stringify({prompt: prompt, history: previous})],
             function(code, out, err) { root.handleResult(out, false, code, err); });
+        if (!started) { busy = false; status = "Enable Run commands in plugin permissions."; }
     }
     function startVoice() {
         if (busy || listening) return;
@@ -89,8 +92,27 @@ PluginMain {
         }
         listening = true;
         status = "Recording and transcribing…";
-        runHelper(["python3", plugin.path + "/bridge.py", "voice"],
-            function(code, out, err) { root.handleResult(out, true, code, err); });
+        voiceToken = String(Date.now()) + "-" + Math.random().toString(36).slice(2);
+        voiceCancelled = false;
+        const started = runHelper(["python3", plugin.path + "/bridge.py", "voice", plugin.runDir, voiceToken],
+            function(code, out, err) {
+                if (root.voiceCancelled) {
+                    root.listening = false;
+                    root.status = "Ready";
+                    root.voiceToken = "";
+                } else {
+                    root.handleResult(out, true, code, err);
+                    root.voiceToken = "";
+                }
+            });
+        if (!started) { listening = false; voiceToken = ""; status = "Enable Run commands in plugin permissions."; }
+    }
+    function cancelVoice() {
+        if (!listening || !voiceToken) return;
+        voiceCancelled = true;
+        runHelper(["python3", plugin.path + "/bridge.py", "cancel-voice", plugin.runDir, voiceToken],
+            function(code, out, err) {});
+
     }
     function reset() {
         if (busy || listening) return;
@@ -105,7 +127,7 @@ PluginMain {
         if (voice) {
             listening = false;
             if (result.error) status = result.error;
-            else { draft = result.text || ""; status = draft ? "Review your dictation, then send." : "No speech detected."; }
+            else { if (result.text) draft = (draft ? draft + " " : "") + result.text; status = result.text ? "Review your dictation, then send." : "No speech detected."; }
         } else {
             busy = false;
             if (result.error) status = result.error;
@@ -122,5 +144,9 @@ PluginMain {
         function openSetup() { plugin.windows.open("setup") }
         function checkSetup() { root.checkDependencies() }
     }
-    onLoaded: checkDependencies()
+    onLoaded: {
+        runHelper(["python3", plugin.path + "/bridge.py", "cleanup"], function(code, out, err) {});
+        checkDependencies();
+    }
+    onUnloading: cancelVoice()
 }

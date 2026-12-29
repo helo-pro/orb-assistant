@@ -5,6 +5,7 @@ import qs.sdk
 PluginWindow {
     id: root
     property var state: plugin ? plugin.main : null
+    property bool showGuide: false
     layer: "overlay"
     keyboardFocus: true
     implicitWidth: plugin.s(640)
@@ -61,7 +62,7 @@ PluginWindow {
             Repeater {
                 model: [
                     {label: plugin.t("uiPython3", "Python 3"), key: "python"},
-                    {label: plugin.t("uiCodexCLI", "Codex CLI"), key: "codex"},
+                    {label: plugin.t("uiCodexCLI", "Codex CLI 0.179+"), key: "codexSupported"},
                     {label: plugin.t("uiCodexSignIn", "Codex sign-in"), key: "signedIn"},
                     {label: plugin.t("uiMicrophoneRecorder", "Microphone recorder"), key: "recorder"},
                     {label: plugin.t("uiWhisperCLI", "Whisper CLI"), key: "whisper"},
@@ -100,9 +101,8 @@ PluginWindow {
             Row {
                 spacing: plugin.s(8)
                 PluginButton {
-                    text: "Setup guide"
-                    enabled: root.state && root.state.doctor.terminal && plugin.permissions.has("exec")
-                    onClicked: root.launch("install")
+                    text: plugin.t("uiSetupGuide", "Setup guide")
+                    onClicked: root.showGuide = !root.showGuide
                 }
                 PluginButton {
                     text: plugin.t("uiSignIn", "Sign in")
@@ -123,26 +123,8 @@ PluginWindow {
             PluginText {
                 width: parent.width
                 wrapMode: Text.WordWrap
-                visible: !root.state || !root.state.doctor.terminal
-                text: plugin.t("uiIfNoTerminalWasDetectedRunThisCommandManuallyThenRunCodexLogin", "If no terminal was detected, run this command to show setup guidance.")
-            }
-            Rectangle {
-                width: parent.width
-                height: plugin.s(42)
-                visible: !root.state || !root.state.doctor.terminal
-                radius: plugin.s(8)
-                color: plugin.theme.surface0
-                TextInput {
-                    anchors.fill: parent
-                    anchors.margins: plugin.s(10)
-                    text: "bash " + root.shellQuote(plugin.path + "/install.sh") + " --dependencies-only"
-                    color: plugin.theme.text
-                    font.pixelSize: plugin.s(12)
-                    verticalAlignment: TextInput.AlignVCenter
-                    readOnly: true
-                    selectByMouse: true
-                    clip: true
-                }
+                visible: root.showGuide
+                text: plugin.t("uiSetupInstructions", "Install Python 3 and Codex CLI 0.179 or newer using their official instructions. Run codex login in a terminal, then choose Check again. For optional voice, install arecord and whisper-cli and provide a compatible model. See README.md for the model path.")
             }
             PluginText { text: plugin.t("uiShortcutCommand", "Shortcut command"); font.bold: true }
             Rectangle {

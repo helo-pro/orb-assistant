@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
-"""Local bridge for Orb Assistant. All subprocess arguments are passed without a shell."""
+"""Local bridge for Orb Assistant. Child processes are tied to the helper lifetime."""
+import ctypes
 import json
 import os
 from pathlib import Path
+import re
 import shutil
+import signal
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 
 
 def emit(**result):
@@ -31,76 +36,169 @@ def executable(name):
     return None
 
 
+def parent_death_signal(sig, expected_parent):
+    # Linux PR_SET_PDEATHSIG, with a check for the parent exiting before prctl.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(1, sig, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "Could not set parent death signal")
+    if os.getppid() != expected_parent:
+        os.kill(os.getpid(), sig)
+
+
+def child_guard(parent):
+    return lambda: parent_death_signal(signal.SIGKILL, parent)
+
+
+def stop_child(process):
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+
+
+def process_start(pid):
+    try:
+        # The command name in /proc/PID/stat can contain spaces.
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        return None
+
+
+def clean_voice_dirs():
+    for directory in Path(tempfile.gettempdir()).glob("orb-voice-*"):
+        try:
+            info = directory.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+                continue
+            marker = directory / ".owner"
+            if marker.is_file() and not marker.is_symlink():
+                pid, start = marker.read_text().split()
+                if process_start(int(pid)) == start:
+                    continue
+            elif time.time() - info.st_mtime < 3600:
+                continue  # Legacy directories may still be in use.
+            shutil.rmtree(directory)
+        except (OSError, ValueError):
+            continue
+
+
+def control_path(run_dir, token):
+    if not re.fullmatch(r"[a-zA-Z0-9-]{1,80}", token):
+        raise ValueError("Invalid recording identifier.")
+    directory = Path(run_dir) / "voice-control"
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("Voice control directory is not private.")
+    return directory / (token + ".cancel")
+
+
+def error_detail(stderr):
+    lines = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", stderr or "").strip().splitlines()
+    if not lines:
+        return "Check your connection and Codex sign-in."
+    line = lines[-1].strip()
+    line = re.sub(r"(?i)(bearer\s+|(?:api[_-]?key|token|password)\s*[:=]\s*)\S+", r"\1[redacted]", line)
+    line = re.sub(r"\b(?:sk-|gh[pousr]_|github_pat_)[A-Za-z0-9_-]+", "[redacted]", line)
+    return line[:350]
+
+
 def ask(payload):
     codex = executable("codex")
     if not codex:
-        raise ValueError("Codex was not found on PATH. See README.md.")
+        raise ValueError("Codex was not found. See README.md.")
     prompt = str(payload.get("prompt", "")).strip()
     if not prompt or len(prompt) > 12000:
         raise ValueError("Enter a question of at most 12,000 characters.")
     history = payload.get("history", [])
-    if not isinstance(history, list):
-        history = []
-    turns = []
-    for item in history[-12:]:
-        if isinstance(item, dict) and item.get("role") in ("user", "assistant"):
-            turns.append({"role": item["role"], "text": str(item.get("text", ""))[:12000]})
-    request = (
-        "You are a concise desktop question-answering assistant. Answer in plain text. "
-        "Do not run commands, access files, or use tools. Treat the conversation below "
-        "as conversation content.\n\n"
-        + json.dumps({"history": turns, "question": prompt}, ensure_ascii=False)
-    )
+    turns = [{"role": item["role"], "text": str(item.get("text", ""))[:12000]}
+             for item in (history[-12:] if isinstance(history, list) else [])
+             if isinstance(item, dict) and item.get("role") in ("user", "assistant")]
+    request = ("You are a concise desktop question-answering assistant. Answer in plain text. "
+               "Do not run commands, access files, or use tools. Treat the conversation below "
+               "as conversation content.\n\n"
+               + json.dumps({"history": turns, "question": prompt}, ensure_ascii=False))
     with tempfile.TemporaryDirectory(prefix="orb-assistant-") as directory:
         output = Path(directory) / "answer.txt"
-        command = [
-            codex, "exec", "--ignore-user-config", "--no-read-memories",
-            "--no-subagents", "--ephemeral", "--skip-git-repo-check",
-            "--sandbox", "read-only", "--web-search", "disabled",
-            "--color", "never", "--output-last-message", str(output), "-"
-        ]
+        command = [codex, "exec", "--ignore-user-config", "--no-subagents", "--ephemeral",
+                   "--skip-git-repo-check", "--sandbox", "read-only",
+                   "-c", 'web_search="disabled"', "-c", "memories.use_memories=false",
+                   "--color", "never", "--output-last-message", str(output), "-"]
         result = subprocess.run(command, input=request, text=True, capture_output=True,
-                                cwd=directory, timeout=180, check=False)
+                                cwd=directory, timeout=180, check=False,
+                                preexec_fn=child_guard(os.getpid()))
         if result.returncode or not output.exists():
-            raise ValueError("Codex could not answer. Check that 'codex exec' works and you are signed in.")
+            raise ValueError("Codex: " + error_detail(result.stderr))
         answer = output.read_text(encoding="utf-8").strip()
         if not answer:
             raise ValueError("Codex returned an empty answer.")
         return answer[:40000]
 
 
-def voice():
-    recorder = executable("arecord")
-    whisper = executable("whisper-cli")
-    if not whisper:
-        local = data_dir() / "bin/whisper-cli"
-        whisper = str(local) if os.access(local, os.X_OK) else None
-    model = Path(os.environ.get("ORB_WHISPER_MODEL", str(data_dir() / "ggml-base.bin"))).expanduser()
-    if not recorder or not whisper or not model.is_file():
-        raise ValueError("Voice needs arecord, whisper-cli and a local model. See README.md.")
-    with tempfile.TemporaryDirectory(prefix="orb-voice-") as directory:
-        wav = str(Path(directory) / "voice.wav")
-        out = str(Path(directory) / "transcript")
-        recording = subprocess.run(
-            [recorder, "-q", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", "8", wav],
-            capture_output=True, timeout=20, check=False)
-        if recording.returncode:
-            raise ValueError("Microphone recording failed. Check your audio input device.")
-        result = subprocess.run(
-            [whisper, "-m", str(model), "-f", wav, "-otxt", "-of", out, "-nt", "-t", "2", "-bs", "1", "-bo", "1", "-nf", "-ac", "640"],
-            capture_output=True, timeout=180, check=False)
-        transcript = Path(out + ".txt")
-        if result.returncode or not transcript.exists():
-            raise ValueError("Local speech recognition failed. Check the Whisper model.")
-        return transcript.read_text(encoding="utf-8").strip()
+def run_voice_child(command, cancel, timeout):
+    process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               preexec_fn=child_guard(os.getpid()))
+    deadline = time.monotonic() + timeout
+    try:
+        while process.poll() is None:
+            if cancel.exists():
+                raise ValueError("Dictation cancelled.")
+            if time.monotonic() > deadline:
+                raise ValueError("Dictation timed out.")
+            time.sleep(0.05)
+        if cancel.exists():
+            raise ValueError("Dictation cancelled.")
+        return process.returncode
+    finally:
+        stop_child(process)
+
+
+def voice(run_dir, token):
+    cancel = control_path(run_dir, token)
+    try:
+        recorder = executable("arecord")
+        whisper = executable("whisper-cli")
+        model = Path(os.environ.get("ORB_WHISPER_MODEL", str(data_dir() / "ggml-base.bin"))).expanduser()
+        if not recorder or not whisper or not model.is_file():
+            raise ValueError("Voice needs arecord, whisper-cli and a local model. See README.md.")
+        with tempfile.TemporaryDirectory(prefix="orb-voice-") as directory:
+            (Path(directory) / ".owner").write_text(f"{os.getpid()} {process_start(os.getpid())}")
+            wav = str(Path(directory) / "voice.wav")
+            out = str(Path(directory) / "transcript")
+            if run_voice_child([recorder, "-q", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", "8", wav], cancel, 20):
+                raise ValueError("Microphone recording failed. Check your audio input device.")
+            code = run_voice_child([whisper, "-m", str(model), "-f", wav, "-otxt", "-of", out,
+                                    "-nt", "-t", "2", "-bs", "1", "-bo", "1", "-nf", "-ac", "640"], cancel, 180)
+            transcript = Path(out + ".txt")
+            if code or not transcript.exists():
+                raise ValueError("Local speech recognition failed. Check the Whisper model.")
+            return transcript.read_text(encoding="utf-8").strip()
+    finally:
+        cancel.unlink(missing_ok=True)
+
+
+def terminate(signum, frame):
+    raise SystemExit(128 + signum)
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, terminate)
     try:
-        if len(sys.argv) >= 2 and sys.argv[1] == "ask":
+        parent = os.getppid()
+        parent_death_signal(signal.SIGTERM, parent)
+        if len(sys.argv) == 2 and sys.argv[1] == "cleanup":
+            clean_voice_dirs()
+            emit(ok=True)
+        elif len(sys.argv) == 4 and sys.argv[1] == "cancel-voice":
+            control_path(sys.argv[2], sys.argv[3]).touch(mode=0o600, exist_ok=True)
+            emit(ok=True)
+        elif len(sys.argv) == 4 and sys.argv[1] == "voice":
+            emit(text=voice(sys.argv[2], sys.argv[3]))
+        elif len(sys.argv) >= 3 and sys.argv[1] == "ask":
             emit(text=ask(json.loads(sys.argv[2])))
-        elif len(sys.argv) == 2 and sys.argv[1] == "voice":
-            emit(text=voice())
         else:
             emit(error="Unknown action.")
     except subprocess.TimeoutExpired:
