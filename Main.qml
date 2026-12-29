@@ -1,4 +1,5 @@
 import QtQuick
+import Quickshell.Io
 import qs.sdk
 
 PluginMain {
@@ -79,9 +80,36 @@ PluginMain {
         draft = "";
         busy = true;
         status = "Thinking…";
-        const started = runHelper(["python3", plugin.path + "/bridge.py", "ask", JSON.stringify({prompt: prompt, history: previous})],
-            function(code, out, err) { root.handleResult(out, false, code, err); });
-        if (!started) { busy = false; status = "Enable Run commands in plugin permissions."; }
+        if (!plugin.permissions.has("exec")) {
+            busy = false;
+            status = "Enable Run commands in plugin permissions.";
+            return;
+        }
+        const process = askProcess.createObject(root, {payload: JSON.stringify({prompt: prompt, history: previous})});
+        if (!process) {
+            busy = false;
+            status = "Could not start Codex.";
+            return;
+        }
+        process.running = true;
+    }
+    Component {
+        id: askProcess
+        Process {
+            property string payload: ""
+            command: ["python3", plugin.path + "/bridge.py", "ask-stdin", plugin.runDir]
+            stdinEnabled: true
+            stdout: StdioCollector { id: askOutput }
+            stderr: StdioCollector { id: askErrors }
+            onStarted: {
+                write(payload + "\n");
+                payload = "";
+            }
+            onExited: (code) => {
+                root.handleResult(askOutput.text, false, code, askErrors.text);
+                destroy();
+            }
+        }
     }
     function startVoice() {
         if (busy || listening) return;

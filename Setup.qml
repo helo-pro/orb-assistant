@@ -98,6 +98,12 @@ PluginWindow {
                 text: root.state && root.state.setupError ? root.state.setupError :
                       "Install the tools using the setup guide, sign in to Codex, then check again. Voice is optional."
             }
+            PluginText {
+                width: parent.width
+                wrapMode: Text.WordWrap
+                textFormat: Text.PlainText
+                text: plugin.t("uiCodexPrivacy", "Questions and recent chat history are sent to OpenAI through Codex. Custom Codex providers are ignored.")
+            }
             Row {
                 spacing: plugin.s(8)
                 PluginButton {

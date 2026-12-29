@@ -23,7 +23,8 @@ def data_dir():
 
 
 def executable(name):
-    found = shutil.which(name)
+    search_path = os.pathsep.join((str(Path.home() / ".local/bin"), str(Path.home() / "bin"), os.environ.get("PATH", "")))
+    found = shutil.which(name, path=search_path)
     if found:
         return found
     if name in ("codex", "whisper-cli"):
@@ -46,7 +47,7 @@ def parent_death_signal(sig, expected_parent):
 
 
 def child_guard(parent):
-    return lambda: parent_death_signal(signal.SIGKILL, parent)
+    return lambda: parent_death_signal(signal.SIGTERM, parent)
 
 
 def stop_child(process):
@@ -123,13 +124,27 @@ def ask(payload):
                + json.dumps({"history": turns, "question": prompt}, ensure_ascii=False))
     with tempfile.TemporaryDirectory(prefix="orb-assistant-") as directory:
         output = Path(directory) / "answer.txt"
-        command = [codex, "exec", "--ignore-user-config", "--no-subagents", "--ephemeral",
-                   "--skip-git-repo-check", "--sandbox", "read-only",
+        command = [codex, "exec", "--ignore-user-config", "--ignore-rules",
+                   "--disable", "shell_tool", "--disable", "view_image",
+                   "--disable", "apps", "--disable", "plugins", "--disable", "hooks",
+                   "--no-subagents", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
                    "-c", 'web_search="disabled"', "-c", "memories.use_memories=false",
                    "--color", "never", "--output-last-message", str(output), "-"]
-        result = subprocess.run(command, input=request, text=True, capture_output=True,
-                                cwd=directory, timeout=180, check=False,
-                                preexec_fn=child_guard(os.getpid()))
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, text=True, cwd=directory,
+                                   preexec_fn=child_guard(os.getpid()))
+        try:
+            stdout, stderr = process.communicate(request, timeout=180)
+        finally:
+            # SIGTERM lets npm launchers forward termination to the actual Codex process.
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+        result = subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
         if result.returncode or not output.exists():
             raise ValueError("Codex: " + error_detail(result.stderr))
         answer = output.read_text(encoding="utf-8").strip()
@@ -180,6 +195,26 @@ def voice(run_dir, token):
         cancel.unlink(missing_ok=True)
 
 
+def ask_private(run_dir):
+    # The UI sends one JSON line over stdin. Never put chat content in argv.
+    directory = Path(run_dir) / "requests"
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    info = directory.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("Request storage is not private.")
+    line = sys.stdin.readline(262145)
+    if not line or len(line) > 262144:
+        raise ValueError("Chat request is empty or too large.")
+    fd, name = tempfile.mkstemp(prefix="request-", suffix=".json", dir=directory)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as request_file:
+            request_file.write(line)
+        with open(name, encoding="utf-8") as request_file:
+            return ask(json.load(request_file))
+    finally:
+        Path(name).unlink(missing_ok=True)
+
+
 def terminate(signum, frame):
     raise SystemExit(128 + signum)
 
@@ -197,8 +232,8 @@ if __name__ == "__main__":
             emit(ok=True)
         elif len(sys.argv) == 4 and sys.argv[1] == "voice":
             emit(text=voice(sys.argv[2], sys.argv[3]))
-        elif len(sys.argv) >= 3 and sys.argv[1] == "ask":
-            emit(text=ask(json.loads(sys.argv[2])))
+        elif len(sys.argv) == 3 and sys.argv[1] == "ask-stdin":
+            emit(text=ask_private(sys.argv[2]))
         else:
             emit(error="Unknown action.")
     except subprocess.TimeoutExpired:

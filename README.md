@@ -114,9 +114,9 @@ The plugin does not modify compositor keybindings. Choose another shortcut if th
 
 ## Privacy and permissions
 
-The plugin requests **Run commands** to check local tools, invoke Codex, and record and transcribe speech when requested. The sign-in button opens a terminal only after a click. The setup guide displays instructions in the setup window. The plugin does not download software or models. Codex connects to its configured service to answer questions.
+The plugin requests **Run commands** to check local tools, invoke Codex, and record and transcribe speech when requested. The sign-in button opens a terminal only after a click. The setup guide displays instructions in the setup window. The plugin does not download software or models.
 
-Sending a question sends it and recent conversation context to the default Codex service. The bridge ignores the user’s Codex configuration, including custom providers and models. Account limits and billing may apply. The bridge requests an ephemeral, read-only Codex session with web search disabled and asks the model to answer without tools. Codex manages its own authentication. The plugin does not read or log credentials.
+Sending a question sends it and recent conversation context to OpenAI through Codex. The bridge ignores the user’s Codex configuration, including custom providers and models. Account limits and billing may apply. The bridge uses an ephemeral, read-only Codex session with web search, shell, image viewing, apps, plugins and hooks disabled. Codex manages its own authentication. The plugin does not read or log credentials.
 
 Audio recording and transcription run locally. Temporary audio and transcript files are removed after processing or cancellation. Stale recording directories are cleaned up when the plugin loads. Microphone input is only started by clicking the microphone.
 

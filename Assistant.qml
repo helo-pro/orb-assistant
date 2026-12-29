@@ -9,10 +9,13 @@ PluginWindow {
     property string stage: "orb"
     layer: "overlay"
     anchors.bottom: true
-    margins.bottom: root.stage === "input" ? plugin.s(6) : plugin.s(24)
+    anchors.top: root.stage !== "result"
+    anchors.left: root.stage !== "result"
+    anchors.right: root.stage !== "result"
+    margins.bottom: root.stage === "result" ? plugin.s(24) : 0
     implicitWidth: plugin.s(596)
     implicitHeight: plugin.s(430)
-    mask: Region { item: surface }
+    mask: Region { item: root.stage === "result" ? surface : backdrop }
     WlrLayershell.keyboardFocus: root.stage === "result" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
 
     function openInput() {
@@ -52,13 +55,26 @@ PluginWindow {
         }
     }
 
+    MouseArea {
+        id: backdrop
+        anchors.fill: parent
+        enabled: root.stage !== "result"
+        onClicked: root.closeAssistant()
+    }
+
     Item {
         id: surface
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
+        anchors.bottomMargin: root.stage === "input" ? plugin.s(6) : root.stage === "orb" ? plugin.s(24) : 0
         width: root.stage === "orb" ? plugin.s(126) : root.stage === "input" ? plugin.s(596) : plugin.s(560)
         height: root.stage === "orb" ? plugin.s(110) : root.stage === "input" ? plugin.s(130) : plugin.s(420)
         clip: true
+        // Consume clicks inside the orb/pill; the backdrop dismisses outside clicks.
+        MouseArea {
+            anchors.fill: parent
+            enabled: root.stage !== "result"
+        }
         // Let typing in the focused result card reopen the input immediately.
         Keys.priority: Keys.BeforeItem
         Keys.onPressed: function(event) {
@@ -93,6 +109,7 @@ PluginWindow {
                 anchors.top: parent.top
                 text: root.state && root.state.listening ? plugin.t("uiRecording", "Recording for up to 8 seconds…") :
                       root.state && root.state.status !== "Ready" ? root.state.status : ""
+                textFormat: Text.PlainText
                 font.pixelSize: plugin.s(12)
             }
             PluginCard {
