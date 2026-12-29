@@ -110,6 +110,15 @@ PluginWindow {
                     onClicked: root.send()
                 }
             }
+            GlowBorder {
+                anchors.fill: pill
+                anchors.margins: -plugin.s(18)
+                z: 2
+                outset: plugin.s(18)
+                inset: plugin.s(4)
+                unit: plugin.s(18) / 18
+                active: plugin.setting("rainbowInput", true) && editor.text.length > 0
+            }
         }
 
         Item {

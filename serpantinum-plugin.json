@@ -40,6 +40,12 @@
         "type": "switch",
         "label": "@startupOrb",
         "default": false
+      },
+      {
+        "key": "rainbowInput",
+        "type": "switch",
+        "label": "@rainbowInput",
+        "default": true
       }
     ]
   },

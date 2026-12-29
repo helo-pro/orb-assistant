@@ -9,7 +9,7 @@ Open the orb, start typing, and watch it expand into a glowing input pill. Send 
 ## Features
 
 - Animated northern lights, stars, and snowy mountains inside the orb
-- A rainbow input border with a soft outward glow
+- An optional animated rainbow input border with a soft outward glow
 - Text questions and follow-up conversation
 - Optional microphone dictation through local whisper.cpp
 - A first-run setup screen with dependency and sign-in checks
@@ -85,6 +85,8 @@ Right-click the bar orb to reopen setup. You can also run
 ```bash
 serpantinum plugin window akksh.orb-assistant setup open
 ```
+
+In **Settings → Plugins → Orb Assistant**, use **Animated rainbow typing border** to switch the glow on or off. It defaults to on and appears while the input contains text. With it off, the input uses the Serpantinum theme. The answer card always follows the theme.
 
 The **Show orb when Serpantinum starts** switch is in **Settings → Plugins → Orb Assistant**. It defaults to off. The startup orb is passive until clicked and does not capture keyboard input.
 
