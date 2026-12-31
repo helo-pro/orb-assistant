@@ -6,6 +6,7 @@ Item {
     property bool active: false
     property bool moving: true
     property bool thinking: false
+    property int cycleDuration: 7500
     property real phase: 0
     property real outset: 44
     property real inset: 4
@@ -16,7 +17,7 @@ Item {
     Behavior on opacity { NumberAnimation { duration: 300; easing.type: Easing.OutCubic } }
     NumberAnimation on phase {
         from: 0; to: Math.PI * 2
-        duration: root.thinking ? 3500 : 7500
+        duration: root.thinking ? 3500 : root.cycleDuration
         loops: Animation.Infinite
         running: root.moving && root.visible && root.width > 0 && root.height > 0
     }

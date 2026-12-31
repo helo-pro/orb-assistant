@@ -290,7 +290,7 @@ PluginWindow {
                 unit: plugin.s(18) / 18
                 cornerRadius: root.state && root.state.imagePath ? pill.radius : -1
                 active: plugin.setting("rainbowInput", true)
-                moving: false
+                moving: root.stage === "input"
             }
         }
 
@@ -567,7 +567,8 @@ PluginWindow {
                 unit: plugin.s(1)
                 cornerRadius: plugin.s(36)
                 active: plugin.setting("rainbowInput", true)
-                moving: !!(root.state && root.state.busy)
+                moving: root.stage === "result"
+                cycleDuration: 15000
                 thinking: !!(root.state && root.state.busy)
             }
             PluginCard {
@@ -630,7 +631,7 @@ PluginWindow {
                 inset: plugin.s(4)
                 unit: plugin.s(18) / 18
                 active: plugin.setting("rainbowInput", true)
-                moving: !!(root.state && root.state.busy)
+                moving: root.stage === "result"
                 thinking: !!(root.state && root.state.busy)
             }
 
