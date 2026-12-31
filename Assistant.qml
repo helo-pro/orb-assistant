@@ -505,6 +505,7 @@ PluginWindow {
                                     visible: modelData.role === "assistant"
                                     width: parent.width
                                     answer: modelData.role === "assistant" ? modelData.text : ""
+                                    linkTint: plugin.theme.blue
                                     onLinkRequested: url => plugin.openUrl(url)
                                     Component.onCompleted: {
                                         const fresh = modelData.role === "assistant" && root.state && root.state.claimReveal(modelData.id);
@@ -566,8 +567,7 @@ PluginWindow {
                 unit: plugin.s(1)
                 cornerRadius: plugin.s(36)
                 active: plugin.setting("rainbowInput", true)
-                moving: root.stage === "result"
-                cycleDuration: 15000
+                moving: !!(root.state && root.state.busy)
                 thinking: !!(root.state && root.state.busy)
             }
             PluginCard {
@@ -630,7 +630,7 @@ PluginWindow {
                 inset: plugin.s(4)
                 unit: plugin.s(18) / 18
                 active: plugin.setting("rainbowInput", true)
-                moving: root.stage === "result"
+                moving: !!(root.state && root.state.busy)
                 thinking: !!(root.state && root.state.busy)
             }
 
