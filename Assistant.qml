@@ -13,10 +13,11 @@ PluginWindow {
     property bool closing: false
     layer: "overlay"
     anchors.bottom: true
-    anchors.top: root.stage !== "result"
-    anchors.left: root.stage !== "result"
-    anchors.right: root.stage !== "result"
-    margins.bottom: root.stage === "result" ? plugin.s(24) : 0
+    // Keep the layer-shell geometry stable when switching from input to result.
+    anchors.top: true
+    anchors.left: true
+    anchors.right: true
+    margins.bottom: 0
     implicitWidth: plugin.s(800)
     implicitHeight: plugin.s(640)
     mask: Region { item: root.stage === "result" || filePicker.visible ? surface : backdrop }
@@ -110,7 +111,7 @@ PluginWindow {
         id: surface
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: root.stage === "input" ? plugin.s(6) : root.stage === "orb" ? plugin.s(24) : 0
+        anchors.bottomMargin: root.stage === "input" ? plugin.s(6) : plugin.s(24)
         width: root.stage === "orb" ? plugin.s(126) : root.stage === "input" ? plugin.s(680) : plugin.s(680)
         height: root.stage === "orb" ? plugin.s(110) : root.stage === "voice" ? plugin.s(root.state && root.state.imagePath ? 300 : 230) :
                 root.stage === "input" ? plugin.s(root.state && root.state.imagePath ? 236 : 176) : plugin.s(560)
@@ -120,15 +121,6 @@ PluginWindow {
         MouseArea {
             anchors.fill: parent
             enabled: root.stage !== "result"
-        }
-        // Avoid resizing the layer-shell window during entry and result transitions.
-        Behavior on width {
-            enabled: root.initialized && root.stage !== "result"
-            NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
-        }
-        Behavior on height {
-            enabled: root.initialized && root.stage !== "result"
-            NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
         }
 
         Item {
@@ -380,6 +372,13 @@ PluginWindow {
             id: results
             anchors.fill: parent
             visible: root.stage === "result"
+            transform: Translate { id: resultOffset; y: 0 }
+            onVisibleChanged: if (visible) resultEnter.restart()
+            ParallelAnimation {
+                id: resultEnter
+                NumberAnimation { target: results; property: "opacity"; from: 0; to: 1; duration: 240; easing.type: Easing.OutCubic }
+                NumberAnimation { target: resultOffset; property: "y"; from: plugin.s(10); to: 0; duration: 280; easing.type: Easing.OutCubic }
+            }
             PluginCard {
                 id: answerCard
                 x: plugin.s(60)
