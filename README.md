@@ -1,6 +1,6 @@
 # Orb Assistant
 
-![Orb Assistant preview](preview.png)
+![Orb Assistant cover](cover.png)
 
 **A Linux desktop assistant for Serpantinum with an animated Arctic aurora, Codex-powered chat, and optional local voice dictation.**
 
