@@ -3,6 +3,10 @@ import QtQuick
 Item {
     id: root
     property bool animated: true
+    property real audioLevel: 0
+    property bool reactive: false
+    Behavior on audioLevel { NumberAnimation { duration: 120; easing.type: Easing.OutCubic } }
+    onAudioLevelChanged: { if (canvas) canvas.requestPaint(); }
     property real phase: 0
 
     NumberAnimation on phase {
@@ -30,7 +34,7 @@ Item {
             const x = width / 2, y = height / 2, r = Math.min(x, y) * 0.76;
             if (r <= 0) return;
             let halo = c.createRadialGradient(x, y, r * 0.78, x, y, r * 1.28);
-            halo.addColorStop(0, "rgba(42,238,183,0.38)");
+            halo.addColorStop(0, "rgba(42,238,183," + (0.38 + 0.28 * root.audioLevel) + ")");
             halo.addColorStop(0.55, "rgba(54,139,255,0.20)");
             halo.addColorStop(1, "rgba(69,88,255,0)");
             c.fillStyle = halo;
@@ -62,7 +66,7 @@ Item {
                     const foot = 82 + band * 25 + 17 * Math.sin(xx / 36 + p)
                                  + 7 * Math.sin(xx / 19 - p);
                     const tall = 47 + 14 * Math.sin(xx / 13 + p * 2)
-                                 + 9 * Math.sin(xx / 5.5 - p);
+                                 + 9 * Math.sin(xx / 5.5 - p) + 22 * root.audioLevel;
                     const light = c.createLinearGradient(0, foot - tall, 0, foot + 13);
                     light.addColorStop(0, "rgba(80,91,255,0)");
                     light.addColorStop(0.32, band ? "rgba(161,91,255,0.20)" : "rgba(38,181,250,0.22)");
@@ -92,10 +96,31 @@ Item {
                 c.closePath(); c.fill();
             }
             ridge([[-5,180],[25,163],[48,171],[77,154],[106,175],[137,160],[162,174],[184,159],[205,171]], "#101d33");
+            // Diffuse colour drifts over the landscape and responds to live audio.
+            const tones = [[70,241,180], [107,117,255], [211,93,255], [66,182,255]];
+            for (let i = 0; i < tones.length; ++i) {
+                const p = root.phase + i * 1.6;
+                const xx = 100 + 71 * Math.sin(p * 0.99 + i * 2);
+                const yy = 93 + 55 * Math.cos(p + i);
+                const radius = 35 + 8 * Math.sin(p * 2) + (root.reactive ? 32 * root.audioLevel : 0);
+                const rgb = tones[i].join(",");
+                const glow = c.createRadialGradient(xx, yy, 0, xx, yy, radius);
+                glow.addColorStop(0, "rgba(" + rgb + "," + (0.16 + (root.reactive ? 0.42 * root.audioLevel : 0)) + ")");
+                glow.addColorStop(1, "rgba(" + rgb + ",0)");
+                c.fillStyle = glow; c.fillRect(xx-radius, yy-radius, radius*2, radius*2);
+            }
             c.restore();
-            c.strokeStyle = "rgba(158,235,236,0.60)";
-            c.lineWidth = 1;
-            c.beginPath(); c.arc(x, y, r - 0.5, 0, Math.PI * 2); c.stroke();
+
         }
     }
+    GlowBorder {
+        anchors.fill: parent
+        outset: root.width * 0.10
+        inset: root.width * 0.02
+        unit: Math.max(0.5, root.width / 108)
+        cornerRadius: root.width * 0.38
+        active: root.width >= 40
+        moving: true
+    }
+
 }

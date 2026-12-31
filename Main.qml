@@ -4,13 +4,23 @@ import qs.sdk
 
 PluginMain {
     id: root
+    property bool busy: false
+    property bool listening: false
+    property bool voiceMode: false
+    readonly property bool voiceCommandsEnabled: plugin ? plugin.setting("enableVoiceCommands", false) : false
+    onVoiceCommandsEnabledChanged: { if (!voiceCommandsEnabled && voiceMode) stopVoiceMode(); }
+    property bool voiceSpeaking: false
+    property bool voiceCaptureTransition: false
+    property real voiceLevel: 0
+    property string voicePhase: "off"
+    property string pendingUtterance: ""
+    property string voiceFault: ""
+    property string lastHeard: ""
     property var imagePaths: []
     readonly property string imagePath: imagePaths.length ? imagePaths[imagePaths.length - 1] : ""
     property bool imageBusy: false
     property bool returnToInput: false
     property bool capturePresentationPending: false
-    property bool busy: false
-    property bool listening: false
     property string voiceToken: ""
     property bool voiceCancelled: false
     property bool checking: false
@@ -140,7 +150,6 @@ PluginMain {
     }
     function importImages(paths) {
         if (imageBusy || busy || listening || !paths.length) return;
-        if (imagePaths.length + paths.length > 8) { status = "Attach up to 8 images."; return; }
         imageBusy = true;
         const started = runHelper(["python3", plugin.path + "/bridge.py", "import-images", plugin.runDir, JSON.stringify(paths)],
             function(code, out, err) { root.imageResult(code, out); });
@@ -148,7 +157,6 @@ PluginMain {
     }
     function captureScreen() {
         if (imageBusy || busy || listening) return false;
-        if (imagePaths.length >= 8) { status = "Attach up to 8 images."; return false; }
         imageBusy = true;
         const started = runHelper(["python3", plugin.path + "/bridge.py", "capture-image", plugin.runDir],
             function(code, out, err) {
@@ -163,14 +171,131 @@ PluginMain {
     }
     function reopenAfterCapture() {
         capturePresentationPending = false;
+        voiceCaptureTransition = false;
         returnToInput = true;
         plugin.windows.open("assistant");
+        if (voiceMode) Qt.callLater(resumeVoiceMode);
     }
 
     Timer {
         interval: 4000
         running: root.capturePresentationPending
         onTriggered: root.reopenAfterCapture()
+    }
+    function startVoiceMode() {
+        if (!voiceCommandsEnabled) return false;
+        if (busy || listening || imageBusy || !plugin.permissions.has("exec")) return false;
+        if (!voiceReady || !aiReady) {
+            status = "Set up Codex and local voice first.";
+            plugin.windows.open("setup");
+            return false;
+        }
+        voiceMode = true;
+        voiceFault = "";
+        voicePhase = "listening";
+        Qt.callLater(resumeVoiceMode);
+        return true;
+    }
+    function resumeVoiceMode() {
+        if (!voiceMode || busy || imageBusy || capturePresentationPending || voiceCaptureTransition ||
+            voiceProc.running || speechProc.running) return;
+        pendingUtterance = "";
+        voiceFault = "";
+        voicePhase = "listening";
+        voiceLevel = 0;
+        voiceProc.running = true;
+    }
+    function stopVoiceMode() {
+        voiceMode = false;
+        voiceCaptureTransition = false;
+        voiceSpeaking = false;
+        voicePhase = "off";
+        voiceLevel = 0;
+        pendingUtterance = "";
+        voiceProc.running = false;
+        speechProc.running = false;
+    }
+    function captureVoiceScreen() {
+        if (!voiceMode || busy || voiceSpeaking || imageBusy) return;
+        voiceCaptureTransition = true;
+        voiceProc.running = false;
+        plugin.windows.close("assistant");
+        if (!captureScreen()) {
+            voiceCaptureTransition = false;
+            plugin.windows.open("assistant");
+            Qt.callLater(resumeVoiceMode);
+        }
+    }
+    function voiceEvent(line) {
+        let e;
+        try { e = JSON.parse(line); } catch (error) { return; }
+        if (e.event === "level") voiceLevel = Math.max(0, Math.min(1, e.level || 0));
+        else if (e.event === "phase") voicePhase = e.phase;
+        else if (e.event === "transcript") pendingUtterance = e.text || "";
+        else if (e.event === "error") voiceFault = e.message || "Voice failed.";
+    }
+    function voiceTurnEnded(code) {
+        if (!voiceMode || voiceCaptureTransition) return;
+        voiceLevel = 0;
+        if (voiceFault || code !== 0) {
+            const reason = voiceFault || "Microphone helper stopped unexpectedly.";
+            stopVoiceMode();
+            status = reason;
+            return;
+        }
+        const text = pendingUtterance.trim();
+        pendingUtterance = "";
+        if (!text) { Qt.callLater(resumeVoiceMode); return; }
+        lastHeard = text;
+        const command = text.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
+        if (/^(stop listening|stop voice mode|exit voice mode)$/.test(command)) {
+            stopVoiceMode();
+        } else if (/^(take|capture|make) (a )?(screen ?shot|screen capture)$/.test(command)) {
+            voiceCaptureTransition = true;
+            plugin.windows.close("assistant");
+            if (!captureScreen()) {
+                voiceCaptureTransition = false;
+                Qt.callLater(resumeVoiceMode);
+            }
+        } else {
+            voicePhase = "thinking";
+            ask(text);
+        }
+    }
+    function speakReply(text) {
+        if (!voiceMode) return;
+        if (!plugin.setting("speakReplies", true) || !doctor.speaker || !text) {
+            voicePhase = "listening";
+            Qt.callLater(resumeVoiceMode);
+            return;
+        }
+        voiceFault = "";
+        voiceSpeaking = true;
+        voicePhase = "speaking";
+        speechProc.reply = text.slice(0, 16000);
+        speechProc.running = true;
+    }
+
+    Process {
+        id: voiceProc
+        command: ["python3", plugin.path + "/voice-session.py", "listen"]
+        stdout: SplitParser { onRead: data => root.voiceEvent(data) }
+        onExited: (code) => Qt.callLater(function() { root.voiceTurnEnded(code); })
+    }
+    Process {
+        id: speechProc
+        property string reply: ""
+        command: ["python3", plugin.path + "/voice-session.py", "speak", reply]
+        stdout: SplitParser { onRead: data => root.voiceEvent(data) }
+        onExited: (code) => {
+            root.voiceSpeaking = false;
+            root.voiceLevel = 0;
+            if (root.voiceMode) {
+                if (code !== 0 && root.voiceFault) root.status = root.voiceFault;
+                root.voiceFault = "";
+                Qt.callLater(root.resumeVoiceMode);
+            }
+        }
     }
     function startVoice() {
         if (busy || listening) return;
@@ -220,14 +345,26 @@ PluginMain {
             else { if (result.text) draft = (draft ? draft + " " : "") + result.text; status = result.text ? "Review your dictation, then send." : "No speech detected."; }
         } else {
             busy = false;
-            if (result.error) status = result.error;
-            else {
+            if (result.error) {
+                status = result.error;
+                if (voiceMode) { voicePhase = "listening"; Qt.callLater(resumeVoiceMode); }
+            } else {
                 messages = messages.concat([{role: "assistant", text: result.text || ""}]);
                 status = "Ready";
+                        if (voiceMode) speakReply(result.text || "");
             }
         }
     }
     Ipc {
+        function startVoice(): bool {
+            if (!root.startVoiceMode()) return false;
+            plugin.windows.open("assistant");
+            return true;
+        }
+        function stopVoice(): bool {
+            root.stopVoiceMode();
+            return true;
+        }
         function askQuestion(prompt: string) { root.ask(prompt) }
         function currentStatus(): string { return root.status }
         function resetChat() { root.reset() }
@@ -239,5 +376,5 @@ PluginMain {
         runHelper(["python3", plugin.path + "/bridge.py", "clean-images", plugin.runDir], function(code, out, err) {});
         checkDependencies();
     }
-    onUnloading: cancelVoice()
+    onUnloading: { stopVoiceMode(); cancelVoice(); }
 }

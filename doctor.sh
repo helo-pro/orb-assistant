@@ -15,9 +15,7 @@ find_tool() {
 }
 codex="$(find_tool codex codex-path)"
 whisper="$(find_tool whisper-cli whisper-path)"
-grim=false
-command -v grim >/dev/null 2>&1 && grim=true
-has_codex=false codex_supported=false signed_in=false recorder=false has_whisper=false model=false python=false terminal=""
+has_codex=false codex_supported=false signed_in=false recorder=false has_whisper=false model=false python=false speaker=false terminal=""
 if [[ -n "$codex" ]]; then
     has_codex=true
     version="$(timeout 10 "$codex" --version 2>/dev/null || true)"
@@ -29,6 +27,7 @@ fi
 if [[ -n "$codex" ]] && command -v timeout >/dev/null 2>&1; then
     if timeout 10 "$codex" login status >/dev/null 2>&1; then signed_in=true; fi
 fi
+if { command -v espeak-ng >/dev/null 2>&1 || command -v espeak >/dev/null 2>&1; } && command -v aplay >/dev/null 2>&1; then speaker=true; fi
 command -v python3 >/dev/null 2>&1 && python=true
 command -v arecord >/dev/null 2>&1 && recorder=true
 [[ -n "$whisper" ]] && has_whisper=true
@@ -36,5 +35,5 @@ command -v arecord >/dev/null 2>&1 && recorder=true
 for app in foot kitty alacritty wezterm gnome-terminal konsole x-terminal-emulator xterm; do
     if command -v "$app" >/dev/null 2>&1; then terminal="$app"; break; fi
 done
-printf '{"python":%s,"codex":%s,"codexSupported":%s,"signedIn":%s,"recorder":%s,"whisper":%s,"model":%s,"terminal":"%s","grim":%s}\n' \
-    "$python" "$has_codex" "$codex_supported" "$signed_in" "$recorder" "$has_whisper" "$model" "$terminal" "$grim"
+printf '{"python":%s,"codex":%s,"codexSupported":%s,"signedIn":%s,"recorder":%s,"whisper":%s,"model":%s,"speaker":%s,"terminal":"%s"}\n' \
+    "$python" "$has_codex" "$codex_supported" "$signed_in" "$recorder" "$has_whisper" "$model" "$speaker" "$terminal"

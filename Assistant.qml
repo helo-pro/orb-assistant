@@ -1,8 +1,9 @@
 import QtQuick
 import QtQuick.Effects
-import QtQuick.Dialogs as Dialogs
+import Quickshell
 import Quickshell
 import Quickshell.Wayland
+import QtQuick.Dialogs as Dialogs
 import qs.sdk
 
 PluginWindow {
@@ -49,7 +50,6 @@ PluginWindow {
         const prompt = editor.text;
         stage = "result";
         state.ask(prompt);
-        Qt.callLater(function() { editor.forceActiveFocus(); });
     }
     function newChat() {
         if (!state || state.busy || state.listening) return;
@@ -59,7 +59,7 @@ PluginWindow {
         Qt.callLater(function() { editor.forceActiveFocus(); });
     }
     function closeAssistant() {
-        if (state) state.cancelVoice();
+        if (state) { state.cancelVoice(); state.stopVoiceMode(); }
         root.close();
     }
 
@@ -69,10 +69,17 @@ PluginWindow {
             if (root.state && editor.text !== root.state.draft) editor.text = root.state.draft;
         }
         function onBusyChanged() {
-            if (root.state && root.state.busy) root.stage = "result";
+            if (root.state && root.state.busy && !root.state.voiceMode) root.stage = "result";
         }
         function onListeningChanged() {
             if (root.state && !root.state.listening && root.state.draft) root.openInput();
+        }
+        function onVoiceModeChanged() {
+            if (root.state && root.state.voiceMode) { root.stage = "voice"; return; }
+            if (root.state && !root.state.voiceMode && root.stage === "voice") {
+                if (root.state.messages.length) root.stage = "result";
+                else root.openInput();
+            }
         }
     }
 
@@ -88,25 +95,13 @@ PluginWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
         anchors.bottomMargin: root.stage === "input" ? plugin.s(6) : root.stage === "orb" ? plugin.s(24) : 0
-        width: root.stage === "orb" ? plugin.s(126) : root.stage === "input" ? plugin.s(596) : plugin.s(560)
-        height: root.stage === "orb" ? plugin.s(110) : root.stage === "input" ? plugin.s(root.state && root.state.imagePath ? 190 : 130) : plugin.s(420)
-        clip: true
-        // Consume clicks inside the orb/pill; the backdrop dismisses outside clicks.
+        width: root.stage === "orb" ? plugin.s(126) : root.stage === "input" ? plugin.s(680) : plugin.s(680)
+        height: root.stage === "orb" ? plugin.s(110) : root.stage === "voice" ? plugin.s(root.state && root.state.imagePath ? 300 : 230) :
+                root.stage === "input" ? plugin.s(root.state && root.state.imagePath ? 236 : 176) : plugin.s(560)
+        clip: false
         MouseArea {
             anchors.fill: parent
             enabled: root.stage !== "result"
-        }
-        // Let typing in the focused result card reopen the input immediately.
-        Keys.priority: Keys.BeforeItem
-        Keys.onPressed: function(event) {
-            const modifiers = Qt.ControlModifier | Qt.AltModifier | Qt.MetaModifier;
-            if (root.stage !== "result" || !root.state || root.state.busy || root.state.listening ||
-                (event.modifiers & modifiers) || !event.text || event.text.charCodeAt(0) < 32) return;
-            root.stage = "input";
-            editor.text = event.text;
-            editor.cursorPosition = editor.text.length;
-            Qt.callLater(function() { editor.forceActiveFocus(); });
-            event.accepted = true;
         }
         Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.InOutCubic } }
         Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.InOutCubic } }
@@ -125,33 +120,18 @@ PluginWindow {
         Item {
             anchors.fill: parent
             visible: root.stage === "input"
-            PluginCard {
-                id: statusCard
+            PluginText {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
                 anchors.topMargin: 0
-                width: Math.min(parent.width, plugin.s(520))
-                height: statusLabel.implicitHeight + plugin.s(10)
-                visible: statusLabel.text.length > 0
-                baseColor: plugin.theme.base
-                PluginText {
-                    id: statusLabel
-                    anchors.fill: parent
-                    anchors.margins: plugin.s(5)
-                    text: root.state && root.state.listening ? plugin.t("uiRecording", "Recording for up to 8 seconds…") :
-                          root.state && root.state.status !== "Ready" ? root.state.status : ""
-                    textFormat: Text.PlainText
-                    wrapMode: Text.WordWrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                    horizontalAlignment: Text.AlignHCenter
-                    font.pixelSize: plugin.s(12)
-                }
+                text: root.state && root.state.listening ? plugin.t("uiRecording", "Recording for up to 8 seconds…") :
+                      root.state && root.state.status !== "Ready" ? root.state.status : ""
+                font.pixelSize: plugin.s(12)
             }
             PluginCard {
                 id: pill
                 anchors.bottom: parent.bottom
-                anchors.bottomMargin: plugin.s(18)
+                anchors.bottomMargin: plugin.s(48)
                 anchors.horizontalCenter: parent.horizontalCenter
                 width: plugin.s(560)
                 height: root.state && root.state.imagePath ? plugin.s(142) : plugin.s(70)
@@ -206,7 +186,15 @@ PluginWindow {
                             maskEnabled: true
                             maskSource: thumbnailMask
                         }
+                        Rectangle {
+                            anchors.fill: parent
+                            radius: parent.radius
+                            color: "transparent"
+                            border.width: 1
+                            border.color: plugin.theme.surface2
+                        }
                         PluginIconButton {
+                            cornerRadius: size / 2
                             anchors.top: parent.top
                             anchors.right: parent.right
                             size: plugin.s(20)
@@ -229,12 +217,15 @@ PluginWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: plugin.s(3)
                         PluginIconButton {
-                            icon: String.fromCharCode(0xf130)
-                            enabled: root.state && !root.state.busy && !root.state.listening
-                            Accessible.name: plugin.t("uiDictate", "Dictate")
-                            onClicked: root.state.startVoice()
+                            cornerRadius: size / 2
+                            icon: "\uf130"
+                            visible: root.state && root.state.voiceCommandsEnabled
+                            enabled: root.state && !root.state.busy && !root.state.listening && !root.state.imageBusy
+                            Accessible.name: plugin.t("uiVoiceMode", "Voice mode")
+                            onClicked: { if (root.state.startVoiceMode()) root.stage = "voice"; }
                         }
                         PluginIconButton {
+                            cornerRadius: size / 2
                             icon: "\uf030"
                             enabled: root.state && !root.state.busy && !root.state.listening && !root.state.imageBusy
                             Accessible.name: plugin.t("uiCaptureScreen", "Capture screen")
@@ -243,6 +234,7 @@ PluginWindow {
                             }
                         }
                         PluginIconButton {
+                            cornerRadius: size / 2
                             icon: "\uf0c6"
                             enabled: root.state && !root.state.busy && !root.state.listening && !root.state.imageBusy
                             Accessible.name: plugin.t("uiAttachImage", "Attach image")
@@ -250,6 +242,7 @@ PluginWindow {
                         }
                     }
                     PluginIconButton {
+                            cornerRadius: size / 2
                         anchors.right: parent.right
                         anchors.rightMargin: plugin.s(14)
                         anchors.verticalCenter: parent.verticalCenter
@@ -262,72 +255,148 @@ PluginWindow {
             }
             GlowBorder {
                 anchors.fill: pill
-                anchors.margins: -plugin.s(18)
-                z: 2
-                outset: plugin.s(18)
+                anchors.margins: -plugin.s(48)
+                z: -1
+                outset: plugin.s(44)
                 inset: plugin.s(4)
                 unit: plugin.s(18) / 18
                 cornerRadius: root.state && root.state.imagePath ? pill.radius : -1
-                active: plugin.setting("rainbowInput", true) && editor.text.length > 0
+                active: plugin.setting("rainbowInput", true)
             }
         }
 
         Item {
             anchors.fill: parent
-            visible: root.stage === "result"
-            PluginCard {
-                anchors.fill: parent
-                baseColor: plugin.theme.base
-            }
+            visible: root.stage === "voice"
             OrbVisual {
-                id: smallOrb
-                x: plugin.s(14)
-                y: plugin.s(10)
-                width: plugin.s(48)
+                id: voiceOrb
+                anchors.top: parent.top
+                anchors.topMargin: plugin.s(4)
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: plugin.s(140)
                 height: width
-                animated: !!(root.state && root.state.busy)
+                animated: true
+                reactive: true
+                audioLevel: root.state ? root.state.voiceLevel : 0
             }
             PluginText {
-                anchors.left: smallOrb.right
-                anchors.leftMargin: plugin.s(6)
-                anchors.verticalCenter: smallOrb.verticalCenter
-                text: root.state && root.state.busy ? plugin.t("uiThinking", "Thinking…") : plugin.t("uiOrbAssistant", "Orb Assistant")
-                font.pixelSize: plugin.s(18)
+                id: voiceLabel
+                anchors.top: voiceOrb.bottom
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: !root.state ? "" : root.state.voicePhase === "speaking" ? plugin.t("uiSpeaking", "Speaking…") :
+                      root.state.voicePhase === "transcribing" ? plugin.t("uiTranscribing", "Transcribing…") :
+                      root.state.voicePhase === "thinking" ? plugin.t("uiThinking", "Thinking…") :
+                      plugin.t("uiListening", "Listening…")
                 font.bold: true
             }
-            PluginIconButton {
-                id: closeButton
-                anchors.right: parent.right
-                anchors.rightMargin: plugin.s(16)
-                y: plugin.s(14)
-                icon: "\uf00d"
-                Accessible.name: plugin.t("uiClose", "Close")
-                onClicked: root.closeAssistant()
+            PluginText {
+                id: voiceHint
+                anchors.top: voiceLabel.bottom
+                anchors.topMargin: plugin.s(4)
+                anchors.horizontalCenter: parent.horizontalCenter
+                text: plugin.t("uiVoiceHint", "Say “take a screenshot” or ask a question.")
+                font.pixelSize: plugin.s(12)
             }
-            PluginIconButton {
-                anchors.right: closeButton.left
-                anchors.rightMargin: plugin.s(8)
-                y: plugin.s(14)
-                icon: "\uf067"
-                enabled: root.state && !root.state.busy && !root.state.listening
-                Accessible.name: plugin.t("uiNewChat", "New chat")
-                onClicked: root.newChat()
+            Row {
+                anchors.top: voiceHint.bottom
+                anchors.topMargin: plugin.s(10)
+                anchors.horizontalCenter: parent.horizontalCenter
+                spacing: plugin.s(8)
+                PluginButton {
+                    text: plugin.t("uiStopVoice", "Stop voice")
+                    onClicked: { root.state.stopVoiceMode(); root.openInput(); }
+                }
+                PluginButton {
+                    text: plugin.t("uiShowChat", "Show chat")
+                    onClicked: {
+                        root.state.stopVoiceMode();
+                        if (root.state.messages.length) root.stage = "result";
+                        else root.openInput();
+                    }
+                }
             }
             PluginCard {
-                anchors.left: parent.left
-                anchors.right: parent.right
-                anchors.top: parent.top
-                anchors.leftMargin: plugin.s(20)
-                anchors.rightMargin: plugin.s(20)
-                anchors.topMargin: plugin.s(68)
-                anchors.bottom: followup.top
-                anchors.bottomMargin: plugin.s(12)
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: plugin.s(18)
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: plugin.s(560)
+                height: plugin.s(70)
+                radius: height / 2
                 baseColor: plugin.theme.surface0
+                visible: root.state && !!root.state.imagePath
+                Image {
+                    anchors.left: parent.left
+                    anchors.leftMargin: plugin.s(18)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: plugin.s(94)
+                    height: plugin.s(56)
+                    fillMode: Image.PreserveAspectFit
+                    source: root.state && root.state.imagePath
+                            ? "file://" + encodeURIComponent(root.state.imagePath).replace(/%2F/g, "/") : ""
+                }
+                PluginText {
+                    anchors.centerIn: parent
+                    text: plugin.t("uiImagesAttached", "Images attached") + " · " + (root.state ? root.state.imagePaths.length : 0)
+                }
+            }
+        }
+
+        Item {
+            id: results
+            anchors.fill: parent
+            visible: root.stage === "result"
+            PluginCard {
+                id: answerCard
+                x: plugin.s(60)
+                y: plugin.s(48)
+                width: plugin.s(560)
+                height: parent.height - plugin.s(192)
+                radius: plugin.s(36)
+                baseColor: plugin.theme.base
                 clip: true
+                OrbVisual {
+                    id: smallOrb
+                    x: plugin.s(16)
+                    y: plugin.s(10)
+                    width: plugin.s(48)
+                    height: width
+                    animated: !!(root.state && root.state.busy)
+                }
+                PluginText {
+                    anchors.left: smallOrb.right
+                    anchors.leftMargin: plugin.s(8)
+                    anchors.verticalCenter: smallOrb.verticalCenter
+                    text: root.state && root.state.busy ? plugin.t("uiThinking", "Thinking…") : plugin.t("uiOrbAssistant", "Orb Assistant")
+                    font.pixelSize: plugin.s(18)
+                    font.bold: true
+                }
+                PluginIconButton {
+                            cornerRadius: size / 2
+                    id: closeButton
+                    anchors.right: parent.right
+                    anchors.rightMargin: plugin.s(16)
+                    y: plugin.s(14)
+                    icon: "\uf00d"
+                    Accessible.name: plugin.t("uiClose", "Close")
+                    onClicked: root.closeAssistant()
+                }
+                PluginIconButton {
+                            cornerRadius: size / 2
+                    anchors.right: closeButton.left
+                    anchors.rightMargin: plugin.s(8)
+                    y: plugin.s(14)
+                    icon: "\uf067"
+                    enabled: root.state && !root.state.busy && !root.state.listening
+                    Accessible.name: plugin.t("uiNewChat", "New chat")
+                    onClicked: root.newChat()
+                }
                 Flickable {
                     id: feed
                     anchors.fill: parent
-                    anchors.margins: plugin.s(14)
+                    anchors.topMargin: plugin.s(72)
+                    anchors.bottomMargin: plugin.s(20)
+                    anchors.leftMargin: plugin.s(24)
+                    anchors.rightMargin: plugin.s(24)
                     contentWidth: width
                     contentHeight: feedColumn.height
                     boundsBehavior: Flickable.StopAtBounds
@@ -335,37 +404,105 @@ PluginWindow {
                     Column {
                         id: feedColumn
                         width: feed.width
-                        spacing: plugin.s(14)
+                        spacing: plugin.s(16)
                         onHeightChanged: Qt.callLater(function() {
                             feed.contentY = Math.max(0, feed.contentHeight - feed.height);
                         })
                         Repeater {
                             model: root.state ? root.state.messages : []
-                            delegate: Column {
+                            delegate: Item {
                                 required property var modelData
+                                required property int index
                                 width: feed.width
-                                spacing: plugin.s(4)
-                                PluginText {
-                                    text: modelData.role === "user" ? plugin.t("uiYou", "You") : plugin.t("uiAssistant", "Assistant")
-                                    font.bold: true
-                                    color: plugin.theme.mauve
+                                height: modelData.role === "user" ? promptBubble.height : answerBody.height
+                                PluginCard {
+                                    id: promptBubble
+                                    visible: modelData.role === "user"
+                                    anchors.right: parent.right
+                                    width: Math.min(parent.width * 0.84, promptText.implicitWidth + plugin.s(28))
+                                    height: promptText.height + plugin.s(20)
+                                    radius: plugin.s(18)
+                                    baseColor: plugin.theme.surface2
+                                    transform: Translate {
+                                        id: promptOffset
+                                        y: 0
+                                    }
+                                    ParallelAnimation {
+                                        id: promptEnter
+                                        NumberAnimation {
+                                            target: promptBubble
+                                            property: "opacity"
+                                            from: 0; to: 1
+                                            duration: 360
+                                            easing.type: Easing.OutCubic
+                                        }
+                                        NumberAnimation {
+                                            target: promptOffset
+                                            property: "y"
+                                            from: plugin.s(16); to: 0
+                                            duration: 420
+                                            easing.type: Easing.OutCubic
+                                        }
+                                    }
+                                    Component.onCompleted: {
+                                        if (modelData.role === "user" && root.state &&
+                                            root.state.busy && index === root.state.messages.length - 1)
+                                            promptEnter.start();
+                                    }
+                                    Text {
+                                        id: promptText
+                                        x: plugin.s(14)
+                                        y: plugin.s(10)
+                                        width: promptBubble.width - plugin.s(28)
+                                        text: modelData.role === "user" ? modelData.text : ""
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                        font.family: plugin.theme.fontFamily
+                                        font.pixelSize: plugin.s(15)
+                                        color: plugin.theme.text
+                                    }
                                 }
-                                TextEdit {
+                                AnswerText {
+                                    id: answerBody
+                                    visible: modelData.role === "assistant"
                                     width: parent.width
-                                    text: modelData.text
-                                    textFormat: TextEdit.PlainText
-                                    readOnly: true
-                                    selectByMouse: true
-                                    wrapMode: TextEdit.Wrap
+                                    answer: modelData.role === "assistant" ? modelData.text : ""
+                                    reveal: modelData.role === "assistant" && root.state && index === root.state.messages.length - 1
                                     font.family: plugin.theme.fontFamily
-                                    font.pixelSize: plugin.s(14)
+                                    font.pixelSize: plugin.s(15)
                                     color: plugin.theme.text
                                 }
                             }
                         }
+                        Item {
+                            width: parent.width
+                            height: visible ? plugin.s(48) : 0
+                            visible: !!(root.state && root.state.busy)
+                            Item {
+                                id: thinkingLabel
+                                x: plugin.s(8)
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: plugin.s(100)
+                                height: plugin.s(28)
+                                PluginText {
+                                    anchors.centerIn: parent
+                                    text: plugin.t("uiThinking", "Thinking…")
+                                }
+                            }
+                            GlowBorder {
+                                anchors.fill: thinkingLabel
+                                anchors.margins: -plugin.s(14)
+                                z: -1
+                                outset: plugin.s(12)
+                                inset: plugin.s(2)
+                                cornerRadius: plugin.s(14)
+                                active: true
+                                thinking: true
+                            }
+                        }
                         PluginText {
                             width: parent.width
-                            visible: root.state && root.state.status !== "Ready"
+                            visible: !!(root.state && !root.state.busy && root.state.status !== "Ready")
                             textFormat: Text.PlainText
                             text: root.state ? root.state.status : ""
                             wrapMode: Text.WordWrap
@@ -373,25 +510,89 @@ PluginWindow {
                     }
                 }
             }
-            PluginButton {
-                id: followup
-                anchors.right: parent.right
-                anchors.bottom: parent.bottom
-                anchors.margins: plugin.s(20)
-                text: plugin.t("uiAskAFollowUp", "Ask a follow-up")
-                enabled: root.state && !root.state.busy
-                onClicked: root.openInput()
+            GlowBorder {
+                anchors.fill: answerCard
+                anchors.margins: -plugin.s(48)
+                z: -1
+                outset: plugin.s(44)
+                inset: plugin.s(4)
+                unit: plugin.s(1)
+                cornerRadius: plugin.s(36)
+                active: true
+                thinking: !!(root.state && root.state.busy)
             }
+            PluginCard {
+                id: followPill
+                x: plugin.s(60)
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: plugin.s(48)
+                width: plugin.s(560)
+                height: plugin.s(68)
+                radius: height / 2
+                baseColor: plugin.theme.base
+                PluginIconButton {
+                            cornerRadius: size / 2
+                    anchors.right: parent.right
+                    anchors.rightMargin: plugin.s(14)
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: "\uf062"
+                    enabled: root.state && !root.state.busy && editor.text.trim().length > 0
+                    Accessible.name: plugin.t("uiSend", "Send")
+                    onClicked: root.send()
+                }
+                PluginIconButton {
+                            cornerRadius: size / 2
+                    anchors.left: parent.left
+                    anchors.leftMargin: plugin.s(10)
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: "\uf030"
+                    enabled: root.state && !root.state.busy && !root.state.imageBusy && !root.state.listening
+                    Accessible.name: plugin.t("uiCaptureScreen", "Capture screen")
+                    onClicked: if (root.state.captureScreen()) root.closeAssistant()
+                }
+                PluginIconButton {
+                            cornerRadius: size / 2
+                    anchors.left: parent.left
+                    anchors.leftMargin: plugin.s(54)
+                    anchors.verticalCenter: parent.verticalCenter
+                    icon: "\uf0c6"
+                    enabled: root.state && !root.state.busy
+                    Accessible.name: plugin.t("uiAttachImage", "Attach image")
+                    onClicked: filePicker.open()
+                }
+            }
+            PluginText {
+                anchors.left: followPill.left
+                anchors.bottom: followPill.top
+                anchors.bottomMargin: plugin.s(2)
+                visible: root.state && root.state.imagePaths.length > 0
+                text: plugin.t("uiImagesAttached", "Images attached") + " · " + (root.state ? root.state.imagePaths.length : 0)
+                font.pixelSize: plugin.s(11)
+                MouseArea {
+                    anchors.fill: parent
+                    onClicked: root.openInput()
+                }
+            }
+            GlowBorder {
+                anchors.fill: followPill
+                anchors.margins: -plugin.s(48)
+                z: -1
+                outset: plugin.s(44)
+                inset: plugin.s(4)
+                unit: plugin.s(18) / 18
+                active: !!(root.state && root.state.busy) || plugin.setting("rainbowInput", true)
+            }
+
         }
 
         TextInput {
             id: editor
             z: 5
-            x: root.stage === "input" ? (surface.width - plugin.s(560)) / 2 + plugin.s(120) : 0
-            y: root.stage === "input" ? surface.height - plugin.s(18 + 70) + (plugin.s(70) - height) / 2 : 0
-            width: root.stage === "input" ? plugin.s(374) : 1
+            x: root.stage === "result" ? plugin.s(164) : root.stage === "input" ? (surface.width - plugin.s(560)) / 2 + plugin.s(root.state && root.state.voiceCommandsEnabled ? 120 : 80) : 0
+            y: root.stage === "result" ? surface.height - plugin.s(116) + (plugin.s(68) - height) / 2 : root.stage === "input" ? surface.height - plugin.s(48 + 70) + (plugin.s(70) - height) / 2 : 0
+            width: root.stage === "result" ? plugin.s(392) : root.stage === "input" ? plugin.s(root.state && root.state.voiceCommandsEnabled ? 374 : 414) : 1
             height: plugin.s(28)
-            opacity: root.stage === "input" ? 1 : 0
+            opacity: root.stage === "input" || root.stage === "result" ? 1 : 0
             clip: true
             color: plugin.theme.text
             selectionColor: plugin.theme.mauve
@@ -402,7 +603,7 @@ PluginWindow {
             readOnly: root.state && root.state.busy
             onTextChanged: {
                 if (root.state && root.state.draft !== text) root.state.draft = text;
-                if (text.length > 0 && root.stage !== "input") root.stage = "input";
+                if (text.length > 0 && root.stage === "orb") root.stage = "input";
             }
             onAccepted: root.send()
             PluginText {
@@ -411,7 +612,7 @@ PluginWindow {
                 color: plugin.theme.subtext0
                 font: editor.font
                 verticalAlignment: Text.AlignVCenter
-                visible: root.stage === "input" && !editor.text
+                visible: (root.stage === "input" || root.stage === "result") && !editor.text
             }
         }
     }
@@ -420,7 +621,6 @@ PluginWindow {
         title: plugin.t("uiAttachImage", "Attach image")
         fileMode: Dialogs.FileDialog.OpenFiles
         nameFilters: ["Images (*.png *.jpg *.jpeg *.webp)"]
-        onRejected: Qt.callLater(function() { editor.forceActiveFocus(); })
         onAccepted: {
             const paths = [];
             for (let i = 0; i < selectedFiles.length; ++i) {
@@ -428,22 +628,27 @@ PluginWindow {
                 if (url.startsWith("file:///")) paths.push(decodeURIComponent(url.slice(7)));
             }
             if (root.state) root.state.importImages(paths);
-            Qt.callLater(function() { editor.forceActiveFocus(); });
         }
     }
     Shortcut { sequence: "Escape"; onActivated: root.closeAssistant() }
     Component.onCompleted: {
         if (plugin.windows.isOpen("idle-orb")) plugin.windows.close("idle-orb");
-        if (state && state.returnToInput) {
+        if (state && state.voiceMode) {
+            state.returnToInput = false;
+            stage = "voice";
+        } else if (state && state.returnToInput) {
             state.returnToInput = false;
             openInput();
         } else if (state && (state.busy || state.messages.length > 0)) {
             stage = "result";
-            Qt.callLater(function() { editor.forceActiveFocus(); });
         } else {
-            if (state) editor.text = state.draft;
-            Qt.callLater(function() { editor.forceActiveFocus(); });
+            openInput();
         }
     }
-    Component.onDestruction: { if (state) state.cancelVoice(); }
+    Component.onDestruction: {
+        if (state) {
+            state.cancelVoice();
+            if (state.voiceMode && !state.voiceCaptureTransition) state.stopVoiceMode();
+        }
+    }
 }

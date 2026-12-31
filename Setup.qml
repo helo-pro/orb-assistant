@@ -9,7 +9,7 @@ PluginWindow {
     layer: "overlay"
     keyboardFocus: true
     implicitWidth: plugin.s(640)
-    implicitHeight: plugin.s(root.showGuide ? 760 : 650)
+    implicitHeight: plugin.s(616)
 
     function launch(action) {
         if (!state || !plugin.permissions.has("exec")) return;
@@ -67,7 +67,7 @@ PluginWindow {
                     {label: plugin.t("uiMicrophoneRecorder", "Microphone recorder"), key: "recorder"},
                     {label: plugin.t("uiWhisperCLI", "Whisper CLI"), key: "whisper"},
                     {label: plugin.t("uiLocalSpeechModel", "Local speech model"), key: "model"},
-                    {label: plugin.t("uiScreenCapture", "Screen capture (grim)"), key: "grim"}
+                    {label: plugin.t("uiSpeechPlayback", "Speech playback (espeak + aplay)"), key: "speaker"}
                 ]
                 delegate: Rectangle {
                     required property var modelData
@@ -99,12 +99,6 @@ PluginWindow {
                 text: root.state && root.state.setupError ? root.state.setupError :
                       "Install the tools using the setup guide, sign in to Codex, then check again. Voice is optional."
             }
-            PluginText {
-                width: parent.width
-                wrapMode: Text.WordWrap
-                textFormat: Text.PlainText
-                text: plugin.t("uiCodexPrivacy", "Questions and recent chat history are sent to OpenAI through Codex. Custom Codex providers are ignored.")
-            }
             Row {
                 spacing: plugin.s(8)
                 PluginButton {
@@ -131,7 +125,7 @@ PluginWindow {
                 width: parent.width
                 wrapMode: Text.WordWrap
                 visible: root.showGuide
-                text: plugin.t("uiSetupInstructions", "Install Python 3 and Codex CLI 0.179 or newer using their official instructions. Run codex login in a terminal, then choose Check again. For optional voice, install arecord and whisper-cli and provide a compatible model. See README.md for the model path.")
+                text: plugin.t("uiSetupInstructions", "Install Python 3 and Codex CLI 0.179 or newer using their official instructions. Run codex login in a terminal, then choose Check again. For voice, install arecord and whisper-cli and provide a compatible model. Spoken replies also need espeak-ng or espeak and aplay. See README.md for the model path.")
             }
             PluginText { text: plugin.t("uiShortcutCommand", "Shortcut command"); font.bold: true }
             Rectangle {

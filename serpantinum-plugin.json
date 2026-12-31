@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "akksh.orb-assistant",
   "name": "Orb Assistant",
-  "version": "0.3.0",
+  "version": "2.0.0",
   "description": "@description",
   "api": 1,
   "permissions": [
@@ -51,6 +51,18 @@
         "type": "switch",
         "label": "@rainbowInput",
         "default": true
+      },
+      {
+        "key": "speakReplies",
+        "type": "switch",
+        "label": "@speakReplies",
+        "default": true
+      },
+      {
+        "key": "enableVoiceCommands",
+        "type": "switch",
+        "label": "@enableVoiceCommands",
+        "default": false
       }
     ]
   },
