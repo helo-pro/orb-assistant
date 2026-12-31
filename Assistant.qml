@@ -450,6 +450,7 @@ PluginWindow {
                                 Component.onCompleted: {
                                     if (modelData.role === "user" && root.state && root.state.busy &&
                                         index === root.state.messages.length - 1) Qt.callLater(function() {
+                                        if (!feed) return;
                                         feed.contentY = Math.max(0, feed.contentHeight - feed.height);
                                     });
                                 }
@@ -510,6 +511,7 @@ PluginWindow {
                                         const fresh = modelData.role === "assistant" && root.state && root.state.claimReveal(modelData.id);
                                         beginReveal(!!fresh);
                                         if (fresh) Qt.callLater(function() {
+                                            if (!feed || !parent) return;
                                             feed.contentY = Math.max(0, Math.min(feed.contentHeight - feed.height, parent.y));
                                         });
                                     }
