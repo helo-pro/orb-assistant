@@ -505,7 +505,6 @@ PluginWindow {
                                     visible: modelData.role === "assistant"
                                     width: parent.width
                                     answer: modelData.role === "assistant" ? modelData.text : ""
-                                    linkColor: plugin.theme.mauve
                                     onLinkRequested: url => plugin.openUrl(url)
                                     Component.onCompleted: {
                                         const fresh = modelData.role === "assistant" && root.state && root.state.claimReveal(modelData.id);
