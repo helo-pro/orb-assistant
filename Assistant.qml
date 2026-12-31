@@ -1,7 +1,6 @@
 import QtQuick
 import QtQuick.Effects
 import Quickshell
-import Quickshell
 import Quickshell.Wayland
 import QtQuick.Dialogs as Dialogs
 import qs.sdk
@@ -16,8 +15,8 @@ PluginWindow {
     anchors.left: root.stage !== "result"
     anchors.right: root.stage !== "result"
     margins.bottom: root.stage === "result" ? plugin.s(24) : 0
-    implicitWidth: plugin.s(596)
-    implicitHeight: plugin.s(430)
+    implicitWidth: plugin.s(800)
+    implicitHeight: plugin.s(640)
     mask: Region { item: root.stage === "result" || filePicker.visible ? surface : backdrop }
     WlrLayershell.keyboardFocus: filePicker.visible ? WlrKeyboardFocus.None :
                                 root.stage === "result" ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.Exclusive
