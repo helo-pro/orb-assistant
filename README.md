@@ -8,7 +8,7 @@ Open the orb, start typing, and watch it expand into a glowing input pill. Send 
 
 ## Version 2.0.0
 
-V2 introduces a separate typing pill and answer card, a continuous blue, purple and pink glow that fades broadly behind the card and pill, with a matching orb edge, and a centered answer card. The orb has diffuse moving colours that respond to microphone levels when optional voice mode is active. While Codex is working, the rainbow glow moves faster. Answers appear word by word after Codex returns them and use Markdown headings, lists and short paragraphs when appropriate.
+V2 introduces a separate typing pill and answer card, a continuous blue, purple and pink glow that fades broadly behind the card and pill, with a matching orb edge, and a centered answer card. The orb has diffuse moving colours that respond to microphone levels when optional voice mode is active. While Codex is working, the rainbow glow moves faster. Answers appear word by word after Codex returns them and use Markdown headings, lists and short paragraphs when appropriate. Markdown images and HTML are disabled in the answer view. HTTP and HTTPS links open only when clicked.
 
 Use the plus button to start a new conversation. The shortcut opens the typing pill directly when starting a fresh chat. The current conversation stays in memory until you start a new chat or the plugin unloads. Follow-up questions can be typed directly into the pill below the answer. The image count above the pill opens the attachment editor.
 
@@ -156,7 +156,7 @@ Audio recording, transcription, and speech synthesis run locally. Voice mode sen
 
 - `Main.qml` manages conversation state, setup checks, and permission-aware helper execution.
 - `Assistant.qml`, `IdleOrb.qml`, and `BarOrb.qml` provide the assistant and entry points.
-- `OrbVisual.qml` and `GlowBorder.qml` draw the orb, input glow and drifting card colours.
+- `OrbVisual.qml` and `GlowBorder.qml` draw the orb and GPU-rendered glow. The glow shader source is `GlowBorder.frag` and its bundled Qt shader is `GlowBorder.frag.qsb`.
 - `AnswerText.qml` reveals answers word by word and renders Markdown after the reveal.
 - `CaptureWave.qml` uses the bundled `CaptureWave.frag.qsb` shader for the screenshot ripple. The shader source is `CaptureWave.frag`.
 - `Setup.qml`, `doctor.sh`, and `setup-action.sh` provide guided setup.

@@ -3,26 +3,36 @@ import QtQuick
 TextEdit {
     id: root
     required property string answer
-    property bool reveal: false
+    property bool revealing: false
     property int shown: 0
-    readonly property bool complete: shown >= answer.length
-    text: complete ? answer : answer.slice(0, shown)
-    textFormat: complete ? TextEdit.MarkdownText : TextEdit.PlainText
+    signal linkRequested(string url)
+    // Qt's Markdown renderer can fetch image URLs. Break image and HTML syntax
+    // before it reaches the document, including during the reveal.
+    function safeMarkdown(s) {
+        return s.replace(/!(?=\[)/g, "!\u200b").replace(/<(?=[a-z\x2f!?])/gi, "<\u200b");
+    }
+    function beginReveal(animate) {
+        revealing = animate;
+        shown = animate ? 0 : answer.length;
+    }
+    text: safeMarkdown(answer.slice(0, shown))
+    textFormat: TextEdit.MarkdownText
     readOnly: true
     selectByMouse: true
     wrapMode: TextEdit.Wrap
-    onAnswerChanged: shown = reveal ? 0 : answer.length
-    onRevealChanged: if (!reveal) shown = answer.length
-    Component.onCompleted: shown = reveal ? 0 : answer.length
+    onAnswerChanged: shown = revealing ? 0 : answer.length
+    onLinkActivated: url => {
+        if (/^https?:\/\//i.test(url)) linkRequested(url);
+    }
     Timer {
         interval: 28
         repeat: true
-        running: root.reveal && !root.complete
+        running: root.revealing && root.shown < root.answer.length
         onTriggered: {
-            // Reveal a word at a time.
             const rest = root.answer.slice(root.shown);
             const match = rest.match(/^\s*\S+\s*/);
             root.shown += match ? match[0].length : rest.length;
+            if (root.shown >= root.answer.length) root.revealing = false;
         }
     }
 }

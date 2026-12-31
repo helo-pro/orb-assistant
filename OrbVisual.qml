@@ -25,6 +25,8 @@ Item {
 
     Canvas {
         id: canvas
+        // Keep the original drawing and move Canvas rasterization off the UI thread.
+        renderStrategy: Canvas.Threaded
         anchors.fill: parent
         onWidthChanged: requestPaint()
         onHeightChanged: requestPaint()
@@ -120,7 +122,7 @@ Item {
         unit: Math.max(0.5, root.width / 108)
         cornerRadius: root.width * 0.38
         active: root.width >= 40
-        moving: true
+        moving: root.animated && root.visible
     }
 
 }

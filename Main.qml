@@ -6,8 +6,23 @@ PluginMain {
     id: root
     property bool busy: false
     property bool listening: false
+    readonly property bool canRun: plugin ? plugin.permissions.has("exec") : false
+    property var activeAsk: null
+    property string pendingReveal: ""
     property bool voiceMode: false
     readonly property bool voiceCommandsEnabled: plugin ? plugin.setting("enableVoiceCommands", false) : false
+    onCanRunChanged: {
+        if (!canRun) {
+            stopVoiceMode();
+            if (activeAsk) { activeAsk.running = false; activeAsk = null; }
+            if (busy) { busy = false; status = "Run commands permission was removed."; }
+        }
+    }
+    function claimReveal(id) {
+        if (!id || pendingReveal !== id) return false;
+        pendingReveal = "";
+        return true;
+    }
     onVoiceCommandsEnabledChanged: { if (!voiceCommandsEnabled && voiceMode) stopVoiceMode(); }
     property bool voiceSpeaking: false
     property bool voiceCaptureTransition: false
@@ -106,11 +121,13 @@ PluginMain {
             status = "Could not start Codex.";
             return;
         }
+        activeAsk = process;
         process.running = true;
     }
     Component {
         id: askProcess
         Process {
+            id: runningAsk
             property string payload: ""
             command: ["python3", plugin.path + "/bridge.py", "ask-stdin", plugin.runDir]
             stdinEnabled: true
@@ -121,7 +138,10 @@ PluginMain {
                 payload = "";
             }
             onExited: (code) => {
-                root.handleResult(askOutput.text, false, code, askErrors.text);
+                if (root.activeAsk === runningAsk) {
+                    root.activeAsk = null;
+                    if (root.canRun) root.handleResult(askOutput.text, false, code, askErrors.text);
+                }
                 destroy();
             }
         }
@@ -150,6 +170,10 @@ PluginMain {
     }
     function importImages(paths) {
         if (imageBusy || busy || listening || !paths.length) return;
+        if (paths.length + imagePaths.length > 8) {
+            status = "Attach up to 8 images per chat.";
+            return;
+        }
         imageBusy = true;
         const started = runHelper(["python3", plugin.path + "/bridge.py", "import-images", plugin.runDir, JSON.stringify(paths)],
             function(code, out, err) { root.imageResult(code, out); });
@@ -157,6 +181,7 @@ PluginMain {
     }
     function captureScreen() {
         if (imageBusy || busy || listening) return false;
+        if (imagePaths.length >= 8) { status = "Attach up to 8 images per chat."; return false; }
         imageBusy = true;
         const started = runHelper(["python3", plugin.path + "/bridge.py", "capture-image", plugin.runDir],
             function(code, out, err) {
@@ -197,7 +222,7 @@ PluginMain {
         return true;
     }
     function resumeVoiceMode() {
-        if (!voiceMode || busy || imageBusy || capturePresentationPending || voiceCaptureTransition ||
+        if (!canRun || !voiceMode || busy || imageBusy || capturePresentationPending || voiceCaptureTransition ||
             voiceProc.running || speechProc.running) return;
         pendingUtterance = "";
         voiceFault = "";
@@ -263,7 +288,7 @@ PluginMain {
         }
     }
     function speakReply(text) {
-        if (!voiceMode) return;
+        if (!canRun || !voiceMode) return;
         if (!plugin.setting("speakReplies", true) || !doctor.speaker || !text) {
             voicePhase = "listening";
             Qt.callLater(resumeVoiceMode);
@@ -331,6 +356,7 @@ PluginMain {
     function reset() {
         if (busy || listening) return;
         messages = [];
+        pendingReveal = "";
         clearImages();
         draft = "";
         status = "Ready";
@@ -349,7 +375,9 @@ PluginMain {
                 status = result.error;
                 if (voiceMode) { voicePhase = "listening"; Qt.callLater(resumeVoiceMode); }
             } else {
-                messages = messages.concat([{role: "assistant", text: result.text || ""}]);
+                const id = String(Date.now()) + "-" + Math.random().toString(36).slice(2);
+                pendingReveal = id;
+                messages = messages.concat([{role: "assistant", text: result.text || "", id: id}]);
                 status = "Ready";
                         if (voiceMode) speakReply(result.text || "");
             }

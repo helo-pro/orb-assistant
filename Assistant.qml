@@ -9,6 +9,8 @@ PluginWindow {
     id: root
     property var state: plugin ? plugin.main : null
     property string stage: "orb"
+    property bool initialized: false
+    property bool closing: false
     layer: "overlay"
     anchors.bottom: true
     anchors.top: root.stage !== "result"
@@ -58,8 +60,23 @@ PluginWindow {
         Qt.callLater(function() { editor.forceActiveFocus(); });
     }
     function closeAssistant() {
+        if (closing) return;
+        closing = true;
         if (state) { state.cancelVoice(); state.stopVoiceMode(); }
-        root.close();
+        enterMotion.stop();
+        exitMotion.start();
+    }
+
+    ParallelAnimation {
+        id: enterMotion
+        NumberAnimation { target: surface; property: "opacity"; from: 0; to: 1; duration: 230; easing.type: Easing.OutCubic }
+        NumberAnimation { target: surfaceOffset; property: "y"; from: plugin.s(12); to: 0; duration: 280; easing.type: Easing.OutCubic }
+    }
+    ParallelAnimation {
+        id: exitMotion
+        NumberAnimation { target: surface; property: "opacity"; to: 0; duration: 170; easing.type: Easing.InCubic }
+        NumberAnimation { target: surfaceOffset; property: "y"; to: plugin.s(10); duration: 190; easing.type: Easing.InCubic }
+        onFinished: root.close()
     }
 
     Connections {
@@ -98,12 +115,21 @@ PluginWindow {
         height: root.stage === "orb" ? plugin.s(110) : root.stage === "voice" ? plugin.s(root.state && root.state.imagePath ? 300 : 230) :
                 root.stage === "input" ? plugin.s(root.state && root.state.imagePath ? 236 : 176) : plugin.s(560)
         clip: false
+        opacity: 0
+        transform: Translate { id: surfaceOffset; y: 0 }
         MouseArea {
             anchors.fill: parent
             enabled: root.stage !== "result"
         }
-        Behavior on width { NumberAnimation { duration: 220; easing.type: Easing.InOutCubic } }
-        Behavior on height { NumberAnimation { duration: 220; easing.type: Easing.InOutCubic } }
+        // Avoid resizing the layer-shell window during entry and result transitions.
+        Behavior on width {
+            enabled: root.initialized && root.stage !== "result"
+            NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+        }
+        Behavior on height {
+            enabled: root.initialized && root.stage !== "result"
+            NumberAnimation { duration: 220; easing.type: Easing.InOutCubic }
+        }
 
         Item {
             anchors.fill: parent
@@ -119,13 +145,23 @@ PluginWindow {
         Item {
             anchors.fill: parent
             visible: root.stage === "input"
-            PluginText {
+            PluginCard {
+                id: statusCard
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.top: parent.top
-                anchors.topMargin: 0
-                text: root.state && root.state.listening ? plugin.t("uiRecording", "Recording for up to 8 seconds…") :
-                      root.state && root.state.status !== "Ready" ? root.state.status : ""
-                font.pixelSize: plugin.s(12)
+                width: Math.min(parent.width - plugin.s(24), statusText.implicitWidth + plugin.s(24))
+                height: plugin.s(30)
+                radius: plugin.s(15)
+                baseColor: plugin.theme.base
+                visible: !!(root.state && (root.state.listening || root.state.status !== "Ready"))
+                PluginText {
+                    id: statusText
+                    anchors.centerIn: parent
+                    text: root.state && root.state.listening ? plugin.t("uiRecording", "Recording…") :
+                          root.state ? root.state.status : ""
+                    textFormat: Text.PlainText
+                    font.pixelSize: plugin.s(12)
+                }
             }
             PluginCard {
                 id: pill
@@ -184,13 +220,6 @@ PluginWindow {
                             source: thumbnailSource
                             maskEnabled: true
                             maskSource: thumbnailMask
-                        }
-                        Rectangle {
-                            anchors.fill: parent
-                            radius: parent.radius
-                            color: "transparent"
-                            border.width: 1
-                            border.color: plugin.theme.surface2
                         }
                         PluginIconButton {
                             cornerRadius: size / 2
@@ -261,12 +290,19 @@ PluginWindow {
                 unit: plugin.s(18) / 18
                 cornerRadius: root.state && root.state.imagePath ? pill.radius : -1
                 active: plugin.setting("rainbowInput", true)
+                moving: false
             }
         }
 
         Item {
             anchors.fill: parent
             visible: root.stage === "voice"
+            PluginCard {
+                anchors.fill: parent
+                anchors.margins: plugin.s(2)
+                radius: plugin.s(28)
+                baseColor: plugin.theme.base
+            }
             OrbVisual {
                 id: voiceOrb
                 anchors.top: parent.top
@@ -404,9 +440,6 @@ PluginWindow {
                         id: feedColumn
                         width: feed.width
                         spacing: plugin.s(16)
-                        onHeightChanged: Qt.callLater(function() {
-                            feed.contentY = Math.max(0, feed.contentHeight - feed.height);
-                        })
                         Repeater {
                             model: root.state ? root.state.messages : []
                             delegate: Item {
@@ -414,6 +447,12 @@ PluginWindow {
                                 required property int index
                                 width: feed.width
                                 height: modelData.role === "user" ? promptBubble.height : answerBody.height
+                                Component.onCompleted: {
+                                    if (modelData.role === "user" && root.state && root.state.busy &&
+                                        index === root.state.messages.length - 1) Qt.callLater(function() {
+                                        feed.contentY = Math.max(0, feed.contentHeight - feed.height);
+                                    });
+                                }
                                 PluginCard {
                                     id: promptBubble
                                     visible: modelData.role === "user"
@@ -466,7 +505,15 @@ PluginWindow {
                                     visible: modelData.role === "assistant"
                                     width: parent.width
                                     answer: modelData.role === "assistant" ? modelData.text : ""
-                                    reveal: modelData.role === "assistant" && root.state && index === root.state.messages.length - 1
+                                    linkColor: plugin.theme.mauve
+                                    onLinkRequested: url => plugin.openUrl(url)
+                                    Component.onCompleted: {
+                                        const fresh = modelData.role === "assistant" && root.state && root.state.claimReveal(modelData.id);
+                                        beginReveal(!!fresh);
+                                        if (fresh) Qt.callLater(function() {
+                                            feed.contentY = Math.max(0, Math.min(feed.contentHeight - feed.height, parent.y));
+                                        });
+                                    }
                                     font.family: plugin.theme.fontFamily
                                     font.pixelSize: plugin.s(15)
                                     color: plugin.theme.text
@@ -495,7 +542,8 @@ PluginWindow {
                                 outset: plugin.s(12)
                                 inset: plugin.s(2)
                                 cornerRadius: plugin.s(14)
-                                active: true
+                                active: plugin.setting("rainbowInput", true)
+                                moving: !!(root.state && root.state.busy)
                                 thinking: true
                             }
                         }
@@ -517,7 +565,8 @@ PluginWindow {
                 inset: plugin.s(4)
                 unit: plugin.s(1)
                 cornerRadius: plugin.s(36)
-                active: true
+                active: plugin.setting("rainbowInput", true)
+                moving: !!(root.state && root.state.busy)
                 thinking: !!(root.state && root.state.busy)
             }
             PluginCard {
@@ -579,7 +628,9 @@ PluginWindow {
                 outset: plugin.s(44)
                 inset: plugin.s(4)
                 unit: plugin.s(18) / 18
-                active: !!(root.state && root.state.busy) || plugin.setting("rainbowInput", true)
+                active: plugin.setting("rainbowInput", true)
+                moving: !!(root.state && root.state.busy)
+                thinking: !!(root.state && root.state.busy)
             }
 
         }
@@ -643,6 +694,8 @@ PluginWindow {
         } else {
             openInput();
         }
+        enterMotion.start();
+        Qt.callLater(function() { root.initialized = true; });
     }
     Component.onDestruction: {
         if (state) {
